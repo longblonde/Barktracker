@@ -122,12 +122,12 @@ function modelFields(v) {
     </div>
     <p class="small muted intro">Bark confidence needed. Each model has its own line, because their scores aren't on the same scale.</p>
     <div class="grid3">${[["detection.bark_threshold", "YAMNet and basic detector"], ...list.filter((m) => m.setting !== "detection.bark_threshold").map((m) => [m.setting, m.name])].map(([k, label]) => `
-      <label>${esc(label)}<span class="unit"><input type="range" name="${k}" min="0.05" max="0.95" step="0.05" value="${v[k]}" oninput="this.nextElementSibling.textContent=Math.round(this.value*100)+'%'"><output>${Math.round(v[k] * 100)}%</output></span></label>`).join("")}
+      <label>${esc(label)}<span class="unit"><input type="range" name="${k}" min="0.05" max="0.95" step="0.01" value="${v[k]}" oninput="this.nextElementSibling.textContent=Math.round(this.value*100)+'%'"><output>${Math.round(v[k] * 100)}%</output></span></label>`).join("")}
     </div>
     <h3>Low cut</h3>
     <div class="grid3">
       ${fieldCheck("detection.highpass", "Ignore low rumble when judging loudness", v["detection.highpass"], "Traffic, wind and machines hum below most barks and can hide them from the loudness trigger. Recordings and the sound model still get the full sound.")}
-      ${fieldNum("detection.highpass_hz", "Ignore sound below", v["detection.highpass_hz"], { unit: "Hz", min: 40, max: 1000, step: 10, help: "200 Hz suits most dogs. Higher hides more noise but also deep barks; the background on Detection and tuning drops when it works." })}
+      ${fieldNum("detection.highpass_hz", "Ignore sound below", v["detection.highpass_hz"], { unit: "Hz", min: 40, max: 1000, help: "200 Hz suits most dogs. Higher hides more noise but also deep barks; the background on Detection and tuning drops when it works." })}
     </div>`;
 }
 function wireModelFields(f) {
