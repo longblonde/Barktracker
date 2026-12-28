@@ -11,6 +11,7 @@ static/i18n.js): the server puts the active language's dictionary into the page.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 LOCALES = Path(__file__).resolve().parent / "locales"
@@ -38,6 +39,15 @@ def set_language(lang: str) -> None:
 
 def language() -> str:
     return _lang
+
+
+def note(text: str | None) -> str | None:
+    """The notes BarkTracker writes itself are stored in English; translate them when they are shown."""
+    if not text or _lang == DEFAULT:
+        return text
+    text = text.replace("Added from “I hear barking”.", t("Added from “I hear barking”."))
+    return re.sub(r"Only (.+?) heard a bark here, (.+?) didn't\.",
+                  lambda m: t("Only {a} heard a bark here, {b} didn't.", a=m.group(1), b=m.group(2)), text)
 
 
 def t(text: str, **kw) -> str:

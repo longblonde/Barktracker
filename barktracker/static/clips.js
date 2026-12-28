@@ -192,7 +192,7 @@ async function clipDetail(box, id, row) {
     <div class="labeler"></div>
     ${ep.has_clip && !ep.live ? `<div class="mcompare"></div>` : ""}
     <div class="clipfoot">
-      <textarea rows="1" placeholder="${t("Note: mail carrier, squirrel, doorbell…")}" aria-label="${t("Note")}">${esc(ep.note)}</textarea>
+      <textarea rows="1" placeholder="${t("Note: mail carrier, squirrel, doorbell…")}" aria-label="${t("Note")}">${esc(tNote(ep.note))}</textarea>
       <button class="btn" data-act="note">${t("Save note")}</button>
       ${ep.false_positive ? "" : `<button class="btn danger" data-act="delete">${t("Delete clip")}</button>`}
     </div>`;

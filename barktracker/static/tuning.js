@@ -516,7 +516,7 @@ function poolList(items) {
       <span class="when">${fmtTime(m.start_ts)}<span class="day">${fmtDay(m.start_ts)}</span></span>
       <span class="dur">${Math.round(m.seconds)} s</span>
       <span class="n">${m.analyzed ? "" : t("scoring…")}</span>
-      <span class="dogs small muted">${m.note ? esc(m.note) : ""}</span>
+      <span class="dogs small muted">${m.note ? esc(tNote(m.note)) : ""}</span>
       <span class="state ${st[m.status]?.[1] || ""}">${st[m.status]?.[0] || m.status}${m.status === "dismissed" ? ` <button type="button" class="linkish small" data-del="${m.id}">${t("Remove")}</button>` : ""}</span>
     </a>`).join("")}</div>`;
 }
@@ -562,7 +562,7 @@ async function renderCapture() {
         ${m.next_new ? `<a class="btn" href="#/tune/capture/${m.next_new}">${t("Next capture to review")}</a>` : ""}</div>
       <h1>${t("Heard at {time}", { time: fmtTimeS(m.start_ts + len) })}</h1>
       <p class="sub">${m.source === "second" ? t("{n} seconds saved by the comparison on {day}.", { n: Math.round(len), day: fmtDay(m.start_ts) }) : t("{n} seconds saved by “I hear barking” on {day}.", { n: Math.round(len), day: fmtDay(m.start_ts) })}
-        ${m.status === "added" ? t("Added to the log: <a href=\"#/clips/{id}\">open the clip</a>.", { id: m.episode_id }) : m.status === "dismissed" ? t("You marked this as no barking; the audio was deleted, and its measurements still help the suggestions.") : t("Select the barks the Pi missed, then add them under the right dog.")}${m.source === "second" && m.note ? ` ${esc(m.note)}` : ""}</p>
+        ${m.status === "added" ? t("Added to the log: <a href=\"#/clips/{id}\">open the clip</a>.", { id: m.episode_id }) : m.status === "dismissed" ? t("You marked this as no barking; the audio was deleted, and its measurements still help the suggestions.") : t("Select the barks the Pi missed, then add them under the right dog.")}${m.source === "second" && m.note ? ` ${esc(tNote(m.note))}` : ""}</p>
       ${m.has_audio ? `
       <div class="spec-wrap" id="spec"><canvas id="specCanvas" width="900" height="80"></canvas><div class="spec-marks" id="cands"></div><div class="playhead" id="ph" style="left:0"></div></div>
       <canvas class="tl-level miss-level" id="missLevel"></canvas>

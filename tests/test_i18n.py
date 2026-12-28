@@ -66,3 +66,11 @@ def test_index_embeds_the_dictionary(tmp_path):
         assert "Einen Hund wählen" in html
     finally:
         app.shutdown()
+
+
+def test_notes_written_by_barktracker_are_translated_when_shown():
+    i18n.set_language("de")
+    assert i18n.note("Added from “I hear barking”.") == "Hinzugefügt über „Ich höre Bellen“."
+    assert i18n.note("Only YAMNet heard a bark here, fmn06 didn't.") == "Nur YAMNet hörte hier Bellen, fmn06 nicht."
+    assert i18n.note("mail carrier") == "mail carrier"         # your own notes stay as written
+    assert i18n.note(None) is None

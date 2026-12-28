@@ -12,7 +12,7 @@ from collections import Counter, defaultdict
 from datetime import date, datetime, time as dtime, timedelta
 from zoneinfo import ZoneInfo
 
-from .i18n import language, t
+from .i18n import language, note as _note, t
 from .storage import NOT_BARK, Store
 
 
@@ -624,7 +624,7 @@ def _incident_out(inc: dict, clock: Clock) -> dict:
         names.update(ep.get("dog_names", {}))
     confirmed = sum(ep.get("confirmed", 0) for ep in eps)
     auto = sum(ep.get("auto", 0) for ep in eps)
-    notes = "; ".join(ep["note"] for ep in eps if ep.get("note"))
+    notes = "; ".join(_note(ep["note"]) for ep in eps if ep.get("note"))
     return {
         "number": inc["number"], "date": inc["date"], "weekday": weekday_short(s),
         "start_ts": inc["start_ts"], "end_ts": inc["end_ts"],

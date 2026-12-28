@@ -328,11 +328,6 @@ function drawBark(fig, w, color) {
   g.fillStyle = cssVar("--ink");
   for (const tt of [w.bark_start, w.bark_end]) g.fillRect((tt / w.seconds) * W, 0, 1, H);
 }
-// hour labels on the charts: 12-hour with a/p in English, plain 24-hour in German
-function hourTick(hr) {
-  if (LANG === "de") return `${hr} h`;
-  return hr === 0 ? "12a" : hr === 12 ? "12p" : hr > 12 ? hr - 12 + "p" : hr + "a";
-}
 function dogDaily(daily, color) {
   const W = 1000, H = 120, n = daily.length, mx = Math.max(60, ...daily.map((x) => x.seconds)), bw = W / n;
   let g = "";
