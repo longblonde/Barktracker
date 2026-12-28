@@ -149,3 +149,12 @@ def test_ordinance_api_roundtrip(tmp_path):
     z = c.get("/api/report/clips.zip?from=2026-10-01&to=2026-10-07")
     assert z.status_code == 200 and z.content[:2] == b"PK"
     app.shutdown()
+
+
+def test_reporter_can_describe_how_the_recording_was_made(tmp_path):
+    from barktracker.ordinance import get_reporter, save_reporter
+    from barktracker.storage import Store
+    store = Store(tmp_path / "t.db")
+    assert get_reporter(store)["recording"] == ""
+    save_reporter(store, {"name": "Jane Doe", "recording": "  Recorded by a mini PC in the hallway.\nClips on request.  "})
+    assert get_reporter(store)["recording"] == "Recorded by a mini PC in the hallway.\nClips on request."

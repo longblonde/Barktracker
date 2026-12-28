@@ -141,7 +141,7 @@ PRESETS: dict[str, dict] = {
 }
 PRESET_LABELS = {"example": N_("Generic placeholder"), "burnsville_mn": "Burnsville, MN"}   # show with t()
 DEFAULT_PRESET = "example"
-REPORTER_FIELDS = ("name", "address", "phone", "email")
+REPORTER_FIELDS = ("name", "address", "phone", "email", "recording")
 
 
 def _with_rules(o: dict) -> dict:

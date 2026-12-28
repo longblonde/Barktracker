@@ -2,6 +2,14 @@
 // Report: your local rules (ordinance text, quiet hours, the rules incidents are checked against)
 // and the report options sit at the top; the printable report is rendered underneath.
 
+// "How this was recorded": the person's own text (Your details), else the standard wording
+function recordingDefault(clockOk) {
+  return t("Sound was recorded continuously by a Raspberry Pi 4 with a USB microphone{device} at the preparer's home. Each loud sound was checked by an audio classification model trained to recognize dog barking, and barks less than {gap} seconds apart were grouped. Times come from the device clock{sync}. An audio clip was saved for each recorded episode and can be provided on request.", { device: S.status?.audio_device ? ` (${S.status.audio_device.split(":")[0]})` : "", gap: S.status?.settings?.episode_gap ?? 8, sync: clockOk === true ? t(", which is synchronized to internet time") : clockOk === false ? " " + t("(not confirmed synchronized at the time of this report)") : "" });
+}
+function recordingHtml(rp, clockOk) {
+  const own = (rp && rp.recording || "").trim();
+  return own ? `<p style="white-space:pre-line">${esc(own)}</p>` : `<p>${esc(recordingDefault(clockOk))}</p>`;
+}
 function reportQuery() {
   const r = S.report;
   const q = new URLSearchParams({ from: r.from, to: r.to });
@@ -143,6 +151,8 @@ function drawOrdinance(r) {
       </div>
       <details class="reporter"><summary><h3>${t("Your details")}</h3> <span class="small muted">${t("printed on reports as the person submitting the log; stored only on this Pi")}</span></summary>
         <div class="two">${["name", "address", "phone", "email"].map((k) => `<label>${t({ name: "Name", address: "Address", phone: "Phone", email: "Email" }[k])}<input type="${k === "email" ? "email" : "text"}" name="reporter.${k}" value="${esc(r.reporter[k])}"></label>`).join("")}</div>
+        <label class="wide">${t("How this was recorded")}<textarea name="reporter.recording" rows="4" placeholder="${esc(recordingDefault())}">${esc(r.reporter.recording || "")}</textarea>
+          <span class="small muted">${t("Printed under “How this was recorded” on the report. Leave empty for the standard wording.")}</span></label>
       </details>
       <div class="row spread savebar">
         <span class="row"><button type="button" class="btn primary" id="saveOrd">${t("Save rules")}</button><span class="small muted" id="ordDirty"></span></span>
@@ -294,7 +304,7 @@ function reportDoc(rep) {
 
     <section class="doc-sec">
       <h2>${t("How this was recorded")}</h2>
-      <p>${esc(t("Sound was recorded continuously by a Raspberry Pi 4 with a USB microphone{device} at the preparer's home. Each loud sound was checked by an audio classification model trained to recognize dog barking, and barks less than {gap} seconds apart were grouped. Times come from the device clock{sync}. An audio clip was saved for each recorded episode and can be provided on request.", { device: S.status?.audio_device ? ` (${S.status.audio_device.split(":")[0]})` : "", gap: S.status?.settings?.episode_gap ?? 8, sync: clockOk === true ? t(", which is synchronized to internet time") : clockOk === false ? " " + t("(not confirmed synchronized at the time of this report)") : "" }))}</p>
+      ${recordingHtml(rp, clockOk)}
     </section>
 
     ${o.contacts?.length ? `<section class="doc-sec"><h2>${t("Where to report")}</h2><ul class="contacts">${o.contacts.map((c) => `<li>${esc(c.name)}${c.phone ? `: ${esc(c.phone)}` : ""}</li>`).join("")}</ul></section>` : ""}
