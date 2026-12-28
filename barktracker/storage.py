@@ -10,6 +10,8 @@ from typing import Any, Iterable
 
 import numpy as np
 
+from .i18n import t
+
 NOT_BARK = 0  # sentinel dog id meaning "this was not a bark"
 UNKNOWN = -1  # label meaning "a bark, but I can't tell which dog": no dog is credited and the
               # identifier neither learns from it nor overrides it
@@ -138,7 +140,7 @@ class Store:
                 address: str = "", description: str = "", size: str = "") -> dict:
         name = name.strip()
         if not name:
-            raise ValueError("name required")
+            raise ValueError(t("name required"))
         with self.tx() as c:
             n = c.execute("SELECT COUNT(*) FROM dogs").fetchone()[0]
             color = color or PALETTE[n % len(PALETTE)]

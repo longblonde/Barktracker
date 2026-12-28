@@ -24,6 +24,7 @@ import numpy as np
 from . import features as F
 from . import models
 from .classifier import window_of
+from .i18n import t
 from .storage import NOT_BARK, Store
 
 log = logging.getLogger(__name__)
@@ -56,19 +57,25 @@ def verdict(c: dict, s: dict) -> dict:
     peak, rise, prob = c.get("peak"), c.get("rise"), c.get("prob")
     if peak is not None and peak <= s["min_level"]:
         return {"kind": "quiet", "check": 1,
-                "why": f"{peak:.0f} dBFS is quieter than the “ignore quieter than” level ({s['min_level']:.0f} dBFS)"}
+                "why": t("{peak} dBFS is quieter than the “ignore quieter than” level ({min} dBFS)",
+                         peak=f"{peak:.0f}", min=f"{s['min_level']:.0f}")}
     if rise is not None and rise < s["trigger_db"]:
         return {"kind": "quiet", "check": 1,
-                "why": f"only {rise:.1f} dB over the background; the loudness trigger needs {s['trigger_db']:g} dB"}
+                "why": t("only {rise} dB over the background; the loudness trigger needs {trigger} dB",
+                         rise=f"{rise:.1f}", trigger=f"{s['trigger_db']:g}")}
     if prob is None:
-        return {"kind": "unscored", "check": 2, "why": "loud enough to be checked (not scored yet)"}
+        return {"kind": "unscored", "check": 2, "why": t("loud enough to be checked (not scored yet)")}
     if prob < s["threshold"]:
-        other = f"; it sounded most like {c['other'].split(',')[0].lower()}" if c.get("other") and (c.get("other_score") or 0) >= 0.3 else ""
-        return {"kind": "not_bark", "check": 2,
-                "why": f"the sound model was {prob * 100:.0f}% sure it's barking; it needs {s['threshold'] * 100:.0f}%{other}"}
+        pct, need = f"{prob * 100:.0f}", f"{s['threshold'] * 100:.0f}"
+        if c.get("other") and (c.get("other_score") or 0) >= 0.3:
+            why = t("the sound model was {pct}% sure it's barking; it needs {need}%; it sounded most like {other}",
+                    pct=pct, need=need, other=c["other"].split(",")[0].lower())
+        else:
+            why = t("the sound model was {pct}% sure it's barking; it needs {need}%", pct=pct, need=need)
+        return {"kind": "not_bark", "check": 2, "why": why}
     if c.get("filtered") and s.get("suppress", True):
-        return {"kind": "filtered", "check": 3, "why": "it matched sounds you marked “Not a bark”"}
-    return {"kind": "bark", "check": 0, "why": "counted as a bark"}
+        return {"kind": "filtered", "check": 3, "why": t("it matched sounds you marked “Not a bark”")}
+    return {"kind": "bark", "check": 0, "why": t("counted as a bark")}
 
 
 def current_settings(cfg) -> dict:

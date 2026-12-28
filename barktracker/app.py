@@ -13,6 +13,7 @@ from .classifier import make_classifier
 from .clips import enforce_retention
 from .config import Config
 from .detector import BarkDetector, run_source
+from .i18n import t
 from .identify import DogIdentifier, retrain_and_repredict
 from . import backup as backup_mod
 from . import models
@@ -255,10 +256,10 @@ class BarkApp:
         """Save the last `seconds` of audio for review, then score every sound in it."""
         from . import tuning
         if self.detector is None:
-            raise RuntimeError("Not listening, so there's no recent audio to save")
+            raise RuntimeError(t("Not listening, so there's no recent audio to save"))
         cap = self.detector.capture(seconds)
         if not len(cap["audio"]):
-            raise RuntimeError("No audio yet")
+            raise RuntimeError(t("No audio yet"))
         from datetime import datetime
         stamp = datetime.fromtimestamp(cap["start_ts"]).strftime("%Y%m%d_%H%M%S")
         path = self.cfg.clips_path / "missed" / f"missed_{stamp}{'_second' if source == 'second' else ''}.wav"
@@ -301,7 +302,7 @@ class BarkApp:
         from .clips import clip_path_for
         r = self.store.q1("SELECT * FROM missed WHERE id=?", (mid,))
         if not r or not r["analysis"]:
-            raise ValueError("That capture isn't ready yet")
+            raise ValueError(t("That capture isn't ready yet"))
         model = self.model_id()
         cands = json.loads(r["analysis"])
         if all(tuning.scored_by(c, model, r["model"]) for c in cands):
@@ -311,7 +312,7 @@ class BarkApp:
         # sounds the detector already logged live stay in their own episode
         picks = sorted({int(i) for i in picks if 0 <= int(i) < len(cands) and cands[int(i)].get("live") != "bark"})
         if not picks:
-            raise ValueError("Select at least one bark")
+            raise ValueError(t("Select at least one bark"))
         x, sr = read_wav(r["clip_path"])
         x = F.resample(x, sr)
         start = r["start_ts"]
@@ -346,9 +347,9 @@ class BarkApp:
         """No barking in it after all: delete the audio, keep the measurements (they help suggestions)."""
         r = self.store.q1("SELECT clip_path, status FROM missed WHERE id=?", (mid,))
         if not r:
-            raise ValueError("No such capture")
+            raise ValueError(t("No such capture"))
         if r["status"] == "added":
-            raise ValueError("Already added to the log")
+            raise ValueError(t("Already added to the log"))
         if r["clip_path"]:
             Path(r["clip_path"]).unlink(missing_ok=True)
         with self.store.tx() as c:

@@ -80,6 +80,7 @@ class NotifyConfig:
 @dataclass
 class UiConfig:
     media_dir: str | None = None         # folder holding quiet/, active/ and bark/ pictures; default <data_dir>/media
+    language: str = "en"                 # dashboard, report and alert language: en or de (Settings > Language)
     bark_words: bool = True              # red BARK words over the live band when a bark is detected
     # day_nap, sound_notes and sound_note_min follow the active theme while running
     # (themes.apply_live_band); config.yaml values only seed a theme once when upgrading

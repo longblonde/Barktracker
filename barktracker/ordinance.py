@@ -12,7 +12,13 @@ from collections import Counter, defaultdict
 from datetime import date, datetime, time as dtime, timedelta
 from zoneinfo import ZoneInfo
 
+from .i18n import language, t
 from .storage import NOT_BARK, Store
+
+
+def N_(text: str) -> str:
+    """Marks a text for translation without translating it yet (constants; translate with t() when shown)."""
+    return text
 
 THRESHOLDS = {
     "sustained_minutes": 10,     # incident at least this long counts as sustained barking
@@ -33,16 +39,16 @@ TIME_KEYS = ("quiet_start", "quiet_end", "quiet_start_weekend", "quiet_end_weeke
 
 # Rule types you can add on the Report page. "scope" says what a rule flags: one incident, or a day.
 RULE_TYPES = {
-    "sustained": {"label": "Sustained", "scope": "incident", "params": {"minutes": 10},
-                  "help": "One stretch of barking lasting this long"},
-    "quiet_hours": {"label": "Quiet hours", "scope": "incident", "params": {"minutes": 5},
-                    "help": "This much barking during quiet hours"},
-    "intermittent": {"label": "Intermittent", "scope": "incident", "params": {"minutes": 30, "window_hours": 3},
-                     "help": "This much barking in total, on and off, within a time window"},
-    "frequent": {"label": "Frequent day", "scope": "day", "params": {"minutes": 30},
-                 "help": "This much barking in one day"},
-    "habitual": {"label": "Habitual pattern", "scope": "day", "params": {"days": 3, "window_days": 7},
-                 "help": "Days that meet any other rule, this many times within a window"},
+    "sustained": {"label": N_("Sustained"), "scope": "incident", "params": {"minutes": 10},
+                  "help": N_("One stretch of barking lasting this long")},
+    "quiet_hours": {"label": N_("Quiet hours"), "scope": "incident", "params": {"minutes": 5},
+                    "help": N_("This much barking during quiet hours")},
+    "intermittent": {"label": N_("Intermittent"), "scope": "incident", "params": {"minutes": 30, "window_hours": 3},
+                     "help": N_("This much barking in total, on and off, within a time window")},
+    "frequent": {"label": N_("Frequent day"), "scope": "day", "params": {"minutes": 30},
+                 "help": N_("This much barking in one day")},
+    "habitual": {"label": N_("Habitual pattern"), "scope": "day", "params": {"days": 3, "window_days": 7},
+                 "help": N_("Days that meet any other rule, this many times within a window")},
 }
 # legacy threshold names <-> the default rule they belong to
 _LEGACY = {"sustained_minutes": ("sustained", "minutes"), "quiet_minutes": ("quiet_hours", "minutes"),
@@ -53,12 +59,12 @@ _LEGACY = {"sustained_minutes": ("sustained", "minutes"), "quiet_minutes": ("qui
 def rules_from_thresholds(th: dict) -> list[dict]:
     out = []
     for rid in ("sustained", "quiet_hours", "frequent", "habitual"):
-        t = RULE_TYPES[rid]
-        params = dict(t["params"])
+        rt = RULE_TYPES[rid]
+        params = dict(rt["params"])
         for legacy, (r, k) in _LEGACY.items():
             if r == rid and legacy in th:
                 params[k] = th[legacy]
-        out.append({"id": rid, "type": rid, "label": t["label"], "enabled": True, "params": params})
+        out.append({"id": rid, "type": rid, "label": rt["label"], "enabled": True, "params": params})
     return out
 
 
@@ -75,65 +81,65 @@ def thresholds_from(rules: list[dict], base: dict) -> dict:
 def clean_rule(r: dict, taken: set[str]) -> dict:
     typ = r.get("type")
     if typ not in RULE_TYPES:
-        raise ValueError(f"Unknown rule type: {typ}")
-    t = RULE_TYPES[typ]
+        raise ValueError(t("Unknown rule type: {typ}", typ=typ))
+    rt = RULE_TYPES[typ]
     params = {}
-    for k, dflt in t["params"].items():
+    for k, dflt in rt["params"].items():
         v = float((r.get("params") or {}).get(k, dflt))
         if v < 0:
-            raise ValueError(f"{k} must be zero or more")
+            raise ValueError(t("{k} must be zero or more", k=k))
         params[k] = int(v) if v.is_integer() else v
     rid = str(r.get("id") or "").strip()
     if not rid or rid in taken:
         rid = typ if typ not in taken else next(f"{typ}_{n}" for n in range(2, 99) if f"{typ}_{n}" not in taken)
     taken.add(rid)
-    label = str(r.get("label") or t["label"]).strip()[:60] or t["label"]
+    label = str(r.get("label") or rt["label"]).strip()[:60] or rt["label"]
     return {"id": rid, "type": typ, "label": label, "enabled": bool(r.get("enabled", True)), "params": params}
 
 PRESETS: dict[str, dict] = {
     # Placeholder wording for a new install: pick a city preset or enter your own.
     "example": {
         "preset": "example",
-        "jurisdiction": "City of Anytown, USA (example)",
-        "code_section": "Anytown Municipal Code § 0-0-0, Animal Noise (replace with your ordinance)",
-        "rule_text": ("No person may keep an animal that habitually or frequently barks, howls or makes other "
-                      "noise that disturbs the peace and quiet of the neighborhood."),
-        "rule_note": ("Example wording. Pick a city preset, or enter your local code section, the rule in "
-                      "plain words, a link to the source and where to report. Many cities phrase it as "
-                      "barking that is continuous for 10 minutes, or on and off for 30 minutes within "
-                      "3 hours; add rules below to match yours."),
+        "jurisdiction": N_("City of Anytown, USA (example)"),
+        "code_section": N_("Anytown Municipal Code § 0-0-0, Animal Noise (replace with your ordinance)"),
+        "rule_text": N_("No person may keep an animal that habitually or frequently barks, howls or makes other "
+                        "noise that disturbs the peace and quiet of the neighborhood."),
+        "rule_note": N_("Example wording. Pick a city preset, or enter your local code section, the rule in "
+                        "plain words, a link to the source and where to report. Many cities phrase it as "
+                        "barking that is continuous for 10 minutes, or on and off for 30 minutes within "
+                        "3 hours; add rules below to match yours."),
         "source_url": "",
-        "penalty": "See your city code.",
+        "penalty": N_("See your city code."),
         "contacts": [
-            {"name": "Anytown Police non-emergency line (example)", "phone": "555-555-0100"},
-            {"name": "Anytown Animal Control (example)", "phone": "555-555-0101"},
-            {"name": "Anytown City Hall, code enforcement (example)", "phone": "555-555-0102"},
+            {"name": N_("Anytown Police non-emergency line (example)"), "phone": "555-555-0100"},
+            {"name": N_("Anytown Animal Control (example)"), "phone": "555-555-0101"},
+            {"name": N_("Anytown City Hall, code enforcement (example)"), "phone": "555-555-0102"},
         ],
         "thresholds": dict(THRESHOLDS),
     },
     "burnsville_mn": {
         "preset": "burnsville_mn",
-        "jurisdiction": "City of Burnsville, Minnesota",
-        "code_section": "Burnsville City Code § 6-2-7, Obligation To Prevent Nuisances",
-        "rule_text": ("No person may allow an animal they own or control to disturb the peace and quiet "
-                      "of the City or become a public or private nuisance. It is a nuisance for an animal "
-                      "to habitually or frequently make animal noises, including barking, crying, howling "
-                      "or whimpering."),
-        "rule_note": ("Burnsville sets no minimum number of minutes and no animal-specific quiet hours. "
-                      "The city also weighs factors such as noise and the nature of the neighborhood "
-                      "(§ 6-2-20). The 10 PM to 7 AM window below mirrors the city's quiet hours for "
-                      "construction and power equipment (§ 7-1-3)."),
+        "jurisdiction": N_("City of Burnsville, Minnesota"),
+        "code_section": N_("Burnsville City Code § 6-2-7, Obligation To Prevent Nuisances"),
+        "rule_text": N_("No person may allow an animal they own or control to disturb the peace and quiet "
+                        "of the City or become a public or private nuisance. It is a nuisance for an animal "
+                        "to habitually or frequently make animal noises, including barking, crying, howling "
+                        "or whimpering."),
+        "rule_note": N_("Burnsville sets no minimum number of minutes and no animal-specific quiet hours. "
+                        "The city also weighs factors such as noise and the nature of the neighborhood "
+                        "(§ 6-2-20). The 10 PM to 7 AM window below mirrors the city's quiet hours for "
+                        "construction and power equipment (§ 7-1-3)."),
         "source_url": "https://burnsville.municipalcodeonline.com/book?type=ordinances#name=6-2-7_Obligation_To_Prevent_Nuisances",
-        "penalty": "See Burnsville City Code Chapter 1-4 (Penalty).",
+        "penalty": N_("See Burnsville City Code Chapter 1-4 (Penalty)."),
         "contacts": [
-            {"name": "Burnsville Police non-emergency dispatch (noise complaints, 24/7)", "phone": "952-322-2323"},
-            {"name": "Burnsville Animal Control (American Boarding Kennels)", "phone": "952-894-3647"},
-            {"name": "Burnsville City Hall", "phone": "952-895-4400"},
+            {"name": N_("Burnsville Police non-emergency dispatch (noise complaints, 24/7)"), "phone": "952-322-2323"},
+            {"name": N_("Burnsville Animal Control (American Boarding Kennels)"), "phone": "952-894-3647"},
+            {"name": N_("Burnsville City Hall"), "phone": "952-895-4400"},
         ],
         "thresholds": dict(THRESHOLDS),
     },
 }
-PRESET_LABELS = {"example": "Generic placeholder", "burnsville_mn": "Burnsville, MN"}
+PRESET_LABELS = {"example": N_("Generic placeholder"), "burnsville_mn": "Burnsville, MN"}   # show with t()
 DEFAULT_PRESET = "example"
 REPORTER_FIELDS = ("name", "address", "phone", "email")
 
@@ -149,7 +155,7 @@ def default_ordinance() -> dict:
     return _with_rules(copy.deepcopy(PRESETS[DEFAULT_PRESET]))
 
 
-def get_ordinance(store: Store) -> dict:
+def _raw_ordinance(store: Store) -> dict:
     saved = store.get_meta("ordinance") or {}
     base = copy.deepcopy(PRESETS[DEFAULT_PRESET])
     th = {**base["thresholds"], **(saved.get("thresholds") or {})}
@@ -157,12 +163,33 @@ def get_ordinance(store: Store) -> dict:
     return _with_rules(out)
 
 
+def localize_ordinance(o: dict) -> dict:
+    """A copy with the preset wording and the default rule names in the active language. Text the user
+    typed themselves is left alone (only exact preset texts have a translation)."""
+    o = copy.deepcopy(o)
+    for k in ("jurisdiction", "code_section", "rule_text", "rule_note", "penalty"):
+        if isinstance(o.get(k), str):
+            o[k] = t(o[k])
+    for c in o.get("contacts") or []:
+        if isinstance(c.get("name"), str):
+            c["name"] = t(c["name"])
+    for r in o.get("rules") or []:
+        if isinstance(r.get("label"), str):
+            r["label"] = t(r["label"])
+    return o
+
+
+def get_ordinance(store: Store) -> dict:
+    """The saved rules, with preset wording shown in the active language."""
+    return localize_ordinance(_raw_ordinance(store))
+
+
 def save_ordinance(store: Store, data: dict) -> dict:
     if data.get("reset"):
         cur = _with_rules(copy.deepcopy(PRESETS[data.get("preset") or DEFAULT_PRESET]))
         store.set_meta("ordinance", cur)
         return cur
-    cur = get_ordinance(store)
+    cur = _raw_ordinance(store)
     allowed = {"preset", "jurisdiction", "code_section", "rule_text", "rule_note", "source_url",
                "penalty", "contacts"}
     for k in allowed & data.keys():
@@ -184,7 +211,7 @@ def save_ordinance(store: Store, data: dict) -> dict:
                 continue
             v = float(v)
             if v < 0:
-                raise ValueError(f"{k} must be zero or more")
+                raise ValueError(t("{k} must be zero or more", k=k))
             v = int(v) if float(v).is_integer() else v
             th[k] = v
             if k in _LEGACY:                     # the old names edit the matching default rule
@@ -233,7 +260,7 @@ class Clock:
         return dt.timestamp()
 
     def tzname(self) -> str:
-        return str(self.tz) if self.tz else (datetime.now().astimezone().tzname() or "local time")
+        return str(self.tz) if self.tz else (datetime.now().astimezone().tzname() or t("local time"))
 
 
 def is_weekend_night(d: date, overnight: bool) -> bool:
@@ -377,22 +404,31 @@ def flag_days(incidents: list[dict], th: dict, d0: date, d1: date,
 
 
 FLAG_LABELS = {
-    "sustained": "Sustained",
-    "quiet_hours": "Quiet hours",
-    "frequent": "Frequent day",
-    "habitual": "Habitual pattern",
+    "sustained": N_("Sustained"),
+    "quiet_hours": N_("Quiet hours"),
+    "frequent": N_("Frequent day"),
+    "habitual": N_("Habitual pattern"),
 }
 
 
 def describe_rule(r: dict, th: dict) -> str:
     p = r["params"]
-    return {
-        "sustained": lambda: f"barking lasting {p['minutes']} min or more, with no break longer than {th['max_pause_seconds']} s",
-        "quiet_hours": lambda: f"at least {p['minutes']} min of barking during quiet hours, {quiet_text(th)}",
-        "intermittent": lambda: f"{p['minutes']} min or more of barking, on and off, within {p['window_hours']} hours",
-        "frequent": lambda: f"{p['minutes']} min or more of barking in one day",
-        "habitual": lambda: f"{p['days']} or more days meeting a rule within {p['window_days']} days",
-    }[r["type"]]()
+    typ = r["type"]
+    if typ == "sustained":
+        return t("barking lasting {minutes} min or more, with no break longer than {pause} s",
+                 minutes=p["minutes"], pause=th["max_pause_seconds"])
+    if typ == "quiet_hours":
+        return t("at least {minutes} min of barking during quiet hours, {quiet}",
+                 minutes=p["minutes"], quiet=quiet_text(th))
+    if typ == "intermittent":
+        return t("{minutes} min or more of barking, on and off, within {hours} hours",
+                 minutes=p["minutes"], hours=p["window_hours"])
+    if typ == "frequent":
+        return t("{minutes} min or more of barking in one day", minutes=p["minutes"])
+    if typ == "habitual":
+        return t("{days} or more days meeting a rule within {window} days",
+                 days=p["days"], window=p["window_days"])
+    raise KeyError(typ)
 
 
 def describe_rules(o: dict) -> dict[str, str]:
@@ -400,35 +436,75 @@ def describe_rules(o: dict) -> dict[str, str]:
 
 
 def rule_labels(o: dict) -> dict[str, str]:
-    return {**FLAG_LABELS, **{r["id"]: r["label"] for r in o["rules"]}}
+    return {**{k: t(v) for k, v in FLAG_LABELS.items()}, **{r["id"]: t(r["label"]) for r in o["rules"]}}
 
 
 def describe_thresholds(th: dict) -> dict[str, str]:
+    quiet = t("at least {minutes} min of barking between {start} and {end}",
+              minutes=th["quiet_minutes"], start=_fmt12(th["quiet_start"]), end=_fmt12(th["quiet_end"]))
+    if th.get("weekend_quiet"):
+        quiet += " (" + _weekend_text(th) + ")"
     return {
-        "sustained": f"barking lasting {th['sustained_minutes']} min or more, "
-                     f"with no break longer than {th['max_pause_seconds']} s",
-        "quiet_hours": f"at least {th['quiet_minutes']} min of barking between "
-                       f"{_fmt12(th['quiet_start'])} and {_fmt12(th['quiet_end'])}"
-                       + (f" ({quiet_text(th).split('(', 1)[1]}" if th.get("weekend_quiet") else ""),
-        "frequent": f"{th['daily_minutes']} min or more of barking in one day",
-        "habitual": f"{th['habitual_days']} or more days meeting a criterion within "
-                    f"{th['habitual_window_days']} days",
+        "sustained": t("barking lasting {minutes} min or more, with no break longer than {pause} s",
+                       minutes=th["sustained_minutes"], pause=th["max_pause_seconds"]),
+        "quiet_hours": quiet,
+        "frequent": t("{minutes} min or more of barking in one day", minutes=th["daily_minutes"]),
+        "habitual": t("{days} or more days meeting a criterion within {window} days",
+                      days=th["habitual_days"], window=th["habitual_window_days"]),
     }
 
 
+def _weekend_text(th: dict) -> str:
+    """The weekend quiet hours as a sentence part, without the parentheses."""
+    ws, we = _parse_hhmm(th["quiet_start_weekend"]), _parse_hhmm(th["quiet_end_weekend"])
+    start, end = _fmt12(th["quiet_start_weekend"]), _fmt12(th["quiet_end_weekend"])
+    if ws > we:
+        return t("{start} to {end} on Friday and Saturday nights", start=start, end=end)
+    return t("{start} to {end} on Saturdays and Sundays", start=start, end=end)
+
+
 def quiet_text(th: dict) -> str:
-    base = f"{_fmt12(th['quiet_start'])} to {_fmt12(th['quiet_end'])}"
+    base = t("{start} to {end}", start=_fmt12(th["quiet_start"]), end=_fmt12(th["quiet_end"]))
     if not th.get("weekend_quiet"):
         return base
-    ws, we = _parse_hhmm(th["quiet_start_weekend"]), _parse_hhmm(th["quiet_end_weekend"])
-    which = "Friday and Saturday nights" if ws > we else "Saturdays and Sundays"
-    return f"{base} ({_fmt12(th['quiet_start_weekend'])} to {_fmt12(th['quiet_end_weekend'])} on {which})"
+    return f"{base} ({_weekend_text(th)})"
 
 
 def _fmt12(hhmm: str) -> str:
-    t = _parse_hhmm(hhmm)
-    h = t.hour % 12 or 12
-    return f"{h}:{t.minute:02d} {'AM' if t.hour < 12 else 'PM'}"
+    """A time of day as the clock reads in the active language (3:05 PM in English, 15:05 in German)."""
+    t_ = _parse_hhmm(hhmm)
+    if language() == "de":
+        return f"{t_.hour:02d}:{t_.minute:02d}"
+    h = t_.hour % 12 or 12
+    return f"{h}:{t_.minute:02d} {'AM' if t_.hour < 12 else 'PM'}"
+
+
+clock_text = _fmt12          # public name: "22:00" -> "10:00 PM" / "22:00"
+
+_WEEKDAYS_DE = ("Mo", "Di", "Mi", "Do", "Fr", "Sa", "So")
+
+
+def weekday_short(d: date | datetime) -> str:
+    """Short weekday name in the active language, independent of the system locale (Mon / Mo)."""
+    if language() == "de":
+        return _WEEKDAYS_DE[d.weekday()]
+    return d.strftime("%a")
+
+
+def fmt_clock(dt: datetime, seconds: bool = True) -> str:
+    """Time of day of a datetime: "3:05:09 PM" in English, "15:05:09" in German."""
+    if language() == "de":
+        return dt.strftime("%H:%M:%S" if seconds else "%H:%M")
+    return dt.strftime("%I:%M:%S %p" if seconds else "%I:%M %p").lstrip("0")
+
+
+def fmt_date(d: date | datetime | str) -> str:
+    """A date: 2026-10-30 in English (as before), 30.10.2026 in German."""
+    if isinstance(d, str):
+        d = date.fromisoformat(d[:10])
+    if language() == "de":
+        return d.strftime("%d.%m.%Y")
+    return d.isoformat() if not isinstance(d, datetime) else d.date().isoformat()
 
 
 # --------------------------------------------------------------------------- report
@@ -455,13 +531,13 @@ def build_report(store: Store, tz: str | None, d0: date, d1: date, dog_id: int |
 
     if dog_id is not None:
         subject_dogs = [dogs[dog_id]] if dog_id in dogs else []
-        subject = {"kind": "dog", "title": subject_dogs[0]["name"] if subject_dogs else "Unknown dog"}
+        subject = {"kind": "dog", "title": subject_dogs[0]["name"] if subject_dogs else t("Unknown dog")}
     elif address:
         subject_dogs = [d for d in dogs.values() if (d.get("address") or "").strip() == address.strip()]
         subject = {"kind": "neighbor", "title": address.strip()}
     else:
         subject_dogs = []
-        subject = {"kind": "all", "title": "All barking"}
+        subject = {"kind": "all", "title": t("All barking")}
     ids = {d["id"] for d in subject_dogs}
     if subject_dogs:
         subject["owner"] = next((d.get("owner") for d in subject_dogs if d.get("owner")), "")
@@ -496,7 +572,7 @@ def build_report(store: Store, tz: str | None, d0: date, d1: date, dog_id: int |
             e = {**e, "subject_barks": n, "confirmed": info["confirmed"], "auto": info["auto"]}
         else:
             e = {**e, "subject_barks": sum(info["dogs"].values())}
-        e["dog_names"] = {(dogs[k]["name"] if k in dogs else "Unidentified"): v
+        e["dog_names"] = {(dogs[k]["name"] if k in dogs else t("Unidentified")): v
                           for k, v in info["dogs"].most_common()}
         selected.append(e)
 
@@ -550,9 +626,9 @@ def _incident_out(inc: dict, clock: Clock) -> dict:
     auto = sum(ep.get("auto", 0) for ep in eps)
     notes = "; ".join(ep["note"] for ep in eps if ep.get("note"))
     return {
-        "number": inc["number"], "date": inc["date"], "weekday": s.strftime("%a"),
+        "number": inc["number"], "date": inc["date"], "weekday": weekday_short(s),
         "start_ts": inc["start_ts"], "end_ts": inc["end_ts"],
-        "start": s.strftime("%I:%M:%S %p").lstrip("0"), "end": e.strftime("%I:%M:%S %p").lstrip("0"),
+        "start": fmt_clock(s), "end": fmt_clock(e),
         "duration": round(inc["duration"], 1), "barks": inc["barks"], "subject_barks": inc["subject_barks"],
         "quiet_seconds": round(inc["quiet_seconds"], 1),
         "flags": inc["flags"], "day_flags": inc["day_flags"], "dogs": dict(names.most_common()),

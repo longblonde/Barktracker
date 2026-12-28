@@ -30,6 +30,8 @@ from . import discover as DS
 from . import sysinfo as SI
 from . import themes as TH
 from . import features as F
+from . import i18n
+from .i18n import t
 from . import models as MO
 from . import ordinance as O
 from . import settings as S
@@ -120,7 +122,7 @@ def create_app(bark: BarkApp) -> FastAPI:
             return None
         sel = {x.strip() for x in s.split(",") if x.strip()}
         if not all(x == "u" or x.isdigit() for x in sel):
-            raise HTTPException(400, "dogs must be dog ids or u, separated by commas")
+            raise HTTPException(400, t("dogs must be dog ids or u, separated by commas"))
         return sel or None
 
     def share(split: dict, sel: set[str] | None) -> float:
@@ -175,7 +177,7 @@ def create_app(bark: BarkApp) -> FastAPI:
     def get_ep(eid: int) -> dict:
         e = store.q1("SELECT * FROM episodes WHERE id=?", (eid,))
         if not e:
-            raise HTTPException(404, "episode not found")
+            raise HTTPException(404, t("episode not found"))
         return e
 
     # ---- pages ----------------------------------------------------------------
@@ -186,6 +188,10 @@ def create_app(bark: BarkApp) -> FastAPI:
         tag = build.get("commit") or build["version"]
         html = (STATIC / "index.html").read_text()
         html = re.sub(r'(src|href)="(/static/[^"?]+\.(?:js|css))"', rf'\1="\2?v={tag}"', html)
+        lang = cfg.ui.language
+        boot = json.dumps({"lang": lang, "dict": i18n.load(lang) if lang != i18n.DEFAULT else {}}, ensure_ascii=False)
+        html = html.replace("<head>", f'<head>\n<script>window.I18N = {boot.replace("</", "<\\/")};</script>', 1)
+        html = html.replace('<html lang="en">', f'<html lang="{lang}">', 1)
         return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
 
     @app.middleware("http")
@@ -376,7 +382,7 @@ def create_app(bark: BarkApp) -> FastAPI:
                 where.append("e.false_positive=1")
                 include_fp = True
             else:
-                raise HTTPException(400, "tag is manual, auto, unreviewed or nb")
+                raise HTTPException(400, t("tag is manual, auto, unreviewed or nb"))
         if since:
             where.append("e.start_ts > ?")
             args.append(since)
@@ -497,7 +503,7 @@ def create_app(bark: BarkApp) -> FastAPI:
     def episode_audio(eid: int):
         e = get_ep(eid)
         if not e["clip_path"] or not Path(e["clip_path"]).exists():
-            raise HTTPException(404, "clip not available")
+            raise HTTPException(404, t("clip not available"))
         return FileResponse(e["clip_path"], media_type="audio/wav",
                             filename=Path(e["clip_path"]).name, content_disposition_type="inline")
 
@@ -505,7 +511,7 @@ def create_app(bark: BarkApp) -> FastAPI:
     def episode_spec(eid: int, width: int = 900, height: int = 80):
         e = get_ep(eid)
         if not e["clip_path"] or not Path(e["clip_path"]).exists():
-            raise HTTPException(404, "clip not available")
+            raise HTTPException(404, t("clip not available"))
         x, sr = read_wav(e["clip_path"])
         x = F.resample(x, sr)
         img, secs = F.spectrogram_image(x, width=max(100, min(width, 2000)), height=max(32, min(height, 160)))
@@ -523,12 +529,12 @@ def create_app(bark: BarkApp) -> FastAPI:
             ids = [main] + [m for m in (second,) if m != main and not MO.problem(m, cfg.detection.model_path)]
         for m in ids:
             if m not in MO.MODELS:
-                raise HTTPException(400, f"There's no sound model called {m}")
+                raise HTTPException(400, t("There's no sound model called {m}", m=m))
             why = MO.problem(m, cfg.detection.model_path)
             if why:
                 raise HTTPException(409, why)
         if not ids:
-            raise HTTPException(400, "Choose at least one model")
+            raise HTTPException(400, t("Choose at least one model"))
         return ids
 
     @app.get("/api/models")
@@ -553,7 +559,7 @@ def create_app(bark: BarkApp) -> FastAPI:
     @app.post("/api/models/rescan")
     def rescan_clips():
         if bark.detector is None or not cfg.detection.refine:
-            raise HTTPException(409, "Clips are only checked again while BarkTracker is listening")
+            raise HTTPException(409, t("Clips are only checked again while BarkTracker is listening"))
         return {"clips": bark.rescan_clips()}
 
     @app.get("/api/episodes/{eid}/compare")
@@ -561,7 +567,7 @@ def create_app(bark: BarkApp) -> FastAPI:
         """Score a saved clip with several models. Nothing in the log changes."""
         e, ids = get_ep(eid), pick_models(models)
         if not e["clip_path"] or not Path(e["clip_path"]).exists():
-            raise HTTPException(404, "The audio of this clip is gone, so there's nothing to compare")
+            raise HTTPException(404, t("The audio of this clip is gone, so there's nothing to compare"))
         x, sr = read_wav(e["clip_path"])
         cs = e["clip_start_ts"] or e["start_ts"]
         logged = [{"id": b["id"], "offset": b["ts"] - cs, "duration": b["duration"]} for b in store.barks_for(eid)]
@@ -640,11 +646,11 @@ def create_app(bark: BarkApp) -> FastAPI:
 
     def _check_size(size):
         if size not in (None, "", *V.SIZES):
-            raise HTTPException(400, "size must be small, medium or large")
+            raise HTTPException(400, t("size must be small, medium or large"))
 
     def _check_dog(dog_id):
         if dog_id not in (None, NOT_BARK, -1) and not store.q1("SELECT 1 FROM dogs WHERE id=?", (dog_id,)):
-            raise HTTPException(400, "unknown dog")
+            raise HTTPException(400, t("unknown dog"))
 
     # ---- dogs -----------------------------------------------------------------
     @app.get("/api/dogs")
@@ -675,7 +681,7 @@ def create_app(bark: BarkApp) -> FastAPI:
         barks from, its rhythm, and its longest clips."""
         d = store.q1("SELECT * FROM dogs WHERE id=?", (dog_id,))
         if not d:
-            raise HTTPException(404, "No such dog")
+            raise HTTPException(404, t("No such dog"))
         days = max(7, min(days, 366))
         d_end = today()
         d0 = d_end - timedelta(days=days - 1)
@@ -758,7 +764,7 @@ def create_app(bark: BarkApp) -> FastAPI:
         r = store.q1("SELECT b.ts, b.duration, e.clip_path, e.clip_start_ts, e.start_ts est FROM barks b JOIN episodes e"
                      " ON e.id=b.episode_id WHERE b.id=?", (bark_id,))
         if not r or not r["clip_path"] or not Path(r["clip_path"]).exists():
-            raise HTTPException(404, "audio not available")
+            raise HTTPException(404, t("audio not available"))
         x, sr = read_wav(r["clip_path"])
         x = F.resample(x, sr)
         off = r["ts"] - (r["clip_start_ts"] or r["est"])
@@ -766,7 +772,7 @@ def create_app(bark: BarkApp) -> FastAPI:
         b = min(len(x), int((off + r["duration"] + pad) * F.SR))
         seg = x[a:b]
         if not len(seg):
-            raise HTTPException(404, "audio not available")
+            raise HTTPException(404, t("audio not available"))
         width = max(50, min(width, 1200))
         peak = float(np.max(np.abs(seg))) or 1.0
         cols = np.array_split(seg / peak, width)
@@ -801,21 +807,21 @@ def create_app(bark: BarkApp) -> FastAPI:
                 dogs_discovered(fresh=True)
             ids = _disc["ids"].get(key)
             if not ids:
-                raise HTTPException(409, "That group has changed; reload the page")
+                raise HTTPException(409, t("That group has changed; reload the page"))
             # barks labelled since the list was made keep their label
             ids = [r["id"] for r in store.q(
                 f"SELECT id FROM barks WHERE label_dog_id IS NULL AND id IN ({','.join('?' * len(ids))})", ids)]
         if not ids:
-            raise HTTPException(400, "No barks to label")
+            raise HTTPException(400, t("No barks to label"))
         dog_id = body.get("dog_id")
         if body.get("new_name"):
             try:
                 dog_id = store.add_dog(str(body["new_name"]).strip()[:40], None, "", "", "", "", "")["id"]
             except Exception as e:  # noqa: BLE001
-                raise HTTPException(400, "There's already a dog with that name" if "UNIQUE" in str(e) else str(e))
+                raise HTTPException(400, t("There's already a dog with that name") if "UNIQUE" in str(e) else str(e))
         _check_dog(dog_id)
         if dog_id is None:
-            raise HTTPException(400, "Choose a dog")
+            raise HTTPException(400, t("Choose a dog"))
         store.label_barks(ids, int(dog_id))
         for e in {r["episode_id"] for r in store.q(f"SELECT DISTINCT episode_id FROM barks WHERE id IN ({','.join('?' * len(ids))})", ids)}:
             store.refresh_episode_flags(e)
@@ -895,7 +901,7 @@ def create_app(bark: BarkApp) -> FastAPI:
     @app.get("/api/settings")
     def get_settings():
         return {"values": S.current(cfg), "defaults": bark.defaults,
-                "overridden": sorted((store.get_meta(S.META_KEY) or {}).keys()),
+                "languages": i18n.LANGS, "overridden": sorted((store.get_meta(S.META_KEY) or {}).keys()),
                 "disk": S.disk_usage(cfg, store),
                 "info": {"timezone": cfg.timezone or "system", "data_dir": str(cfg.data_path),
                          "media_dir": str(cfg.media_path), "model": bark.detector.classifier.name if bark.detector else None,
@@ -1016,7 +1022,7 @@ def create_app(bark: BarkApp) -> FastAPI:
         except ValueError as e:
             raise HTTPException(400, str(e))
         except Exception as e:  # noqa: BLE001
-            raise HTTPException(502, f"It didn't go through: {type(e).__name__}: {e}")
+            raise HTTPException(502, t("It didn't go through: {kind}: {err}", kind=type(e).__name__, err=e))
         return {"ok": True}
 
     # ---- system --------------------------------------------------------------------
@@ -1066,7 +1072,7 @@ def create_app(bark: BarkApp) -> FastAPI:
     @app.post("/api/backup/run")
     def run_backup():
         if bark.backup.lock.locked():
-            raise HTTPException(409, "A backup is already running")
+            raise HTTPException(409, t("A backup is already running"))
         chk = BK.check_target(cfg, cfg.backup.path, mount=True)
         if not chk["ok"]:
             raise HTTPException(400, chk["reason"])
@@ -1077,9 +1083,9 @@ def create_app(bark: BarkApp) -> FastAPI:
     @app.post("/api/backup/eject")
     def eject_backup():
         if bark.backup.lock.locked():
-            raise HTTPException(409, "A backup is running; wait for it to finish")
+            raise HTTPException(409, t("A backup is running; wait for it to finish"))
         if not cfg.backup.path:
-            raise HTTPException(400, "No backup folder set")
+            raise HTTPException(400, t("No backup folder set"))
         return BK.eject(cfg.backup.path)
 
     @app.get("/api/backup/database.db")
@@ -1122,7 +1128,7 @@ def create_app(bark: BarkApp) -> FastAPI:
         except BK.BackupError as e:
             raise HTTPException(400, str(e))
         if body.get("confirm") != "RESTORE":
-            raise HTTPException(400, "Type RESTORE to confirm")
+            raise HTTPException(400, t("Type RESTORE to confirm"))
         bark.backup.restore_progress = {"step": "starting", "done": 0, "total": 0}
         threading.Thread(target=_staged(lambda: bark.backup.stage_restore(
             info["root"], body.get("snapshot") or None, bool(body.get("include_clips", True)))),
@@ -1133,10 +1139,10 @@ def create_app(bark: BarkApp) -> FastAPI:
     @app.put("/api/backup/restore-upload")
     async def restore_upload(request: Request, confirm: str = ""):
         if confirm != "RESTORE":
-            raise HTTPException(400, "Type RESTORE to confirm")
+            raise HTTPException(400, t("Type RESTORE to confirm"))
         data = await request.body()
         if len(data) < 100 or not data.startswith(b"SQLite format 3"):
-            raise HTTPException(400, "That isn't a Barktracker database file (.db)")
+            raise HTTPException(400, t("That isn't a Barktracker database file (.db)"))
         try:
             out = bark.backup.stage_upload(data)
         except BK.BackupError as e:
@@ -1164,7 +1170,7 @@ def create_app(bark: BarkApp) -> FastAPI:
     def capture_missed(body: dict = Body(default={})):
         seconds = float(body.get("seconds") or 30)
         if not 5 <= seconds <= 60:
-            raise HTTPException(400, "Choose between 5 and 60 seconds")
+            raise HTTPException(400, t("Choose between 5 and 60 seconds"))
         try:
             mid = bark.capture_missed(seconds, str(body.get("note") or "")[:500])
         except RuntimeError as e:
@@ -1185,7 +1191,7 @@ def create_app(bark: BarkApp) -> FastAPI:
     def get_missed(mid: int) -> dict:
         r = store.q1("SELECT * FROM missed WHERE id=?", (mid,))
         if not r:
-            raise HTTPException(404, "capture not found")
+            raise HTTPException(404, t("capture not found"))
         return r
 
     @app.get("/api/missed/{mid}")
@@ -1207,9 +1213,9 @@ def create_app(bark: BarkApp) -> FastAPI:
         r = get_missed(mid)
         ids = pick_models(",".join(str(m) for m in body.get("models") or []))
         if not r["analysis"]:
-            raise HTTPException(409, "That capture isn't ready yet")
+            raise HTTPException(409, t("That capture isn't ready yet"))
         if not r["clip_path"] or not Path(r["clip_path"]).exists():
-            raise HTTPException(404, "The audio of this capture is gone, so there's nothing to compare")
+            raise HTTPException(404, t("The audio of this capture is gone, so there's nothing to compare"))
         bark.score_capture(mid, ids)
         return missed_detail(mid)
 
@@ -1217,14 +1223,14 @@ def create_app(bark: BarkApp) -> FastAPI:
     def missed_audio(mid: int):
         r = get_missed(mid)
         if not r["clip_path"] or not Path(r["clip_path"]).exists():
-            raise HTTPException(404, "audio not available")
+            raise HTTPException(404, t("audio not available"))
         return FileResponse(r["clip_path"], media_type="audio/wav", content_disposition_type="inline")
 
     @app.get("/api/missed/{mid}/spectrogram")
     def missed_spec(mid: int, width: int = 900, height: int = 80):
         r = get_missed(mid)
         if not r["clip_path"] or not Path(r["clip_path"]).exists():
-            raise HTTPException(404, "audio not available")
+            raise HTTPException(404, t("audio not available"))
         x, sr = read_wav(r["clip_path"])
         x = F.resample(x, sr)
         img, secs = F.spectrogram_image(x, width=max(100, min(width, 2000)), height=max(32, min(height, 160)))
@@ -1294,7 +1300,7 @@ def create_app(bark: BarkApp) -> FastAPI:
     def array_calibrate(body: dict = Body(default={})):
         arr = bark.array
         if not cfg.direction.enabled:
-            raise HTTPException(400, "Choose Stereo or Two microphones under Settings > Microphone first")
+            raise HTTPException(400, t("Choose Stereo or Two microphones under Settings > Microphone first"))
         if body.get("clear"):
             bark.update_settings({"direction.offset_ms": 0})
             arr.calibrating = False
@@ -1416,10 +1422,10 @@ def create_app(bark: BarkApp) -> FastAPI:
         """Adds to the pictures you're looking at: the active theme's own, or your own folder."""
         safe = "".join(c for c in Path(name).name if c.isalnum() or c in "._- ").strip()
         if not safe or Path(safe).suffix.lower() not in MEDIA_TYPES:
-            raise HTTPException(400, "Use a JPG, PNG, GIF, WebP, SVG, MP4 or WebM file")
+            raise HTTPException(400, t("Use a JPG, PNG, GIF, WebP, SVG, MP4 or WebM file"))
         body = await request.body()
         if len(body) > 40 * 2**20:
-            raise HTTPException(413, "Files must be under 40 MB")
+            raise HTTPException(413, t("Files must be under 40 MB"))
         media_dir(kind)
         d = upload_dir(kind)
         d.mkdir(parents=True, exist_ok=True)
@@ -1470,7 +1476,7 @@ def create_app(bark: BarkApp) -> FastAPI:
         try:
             O.save_ordinance(store, body)
         except (ValueError, KeyError) as e:
-            raise HTTPException(400, f"Invalid value: {e}")
+            raise HTTPException(400, t("Invalid value: {err}", err=e))
         return ordinance()
 
     @app.put("/api/reporter")
@@ -1485,9 +1491,9 @@ def create_app(bark: BarkApp) -> FastAPI:
         d1 = date.fromisoformat(d_to) if d_to else today()
         d0 = date.fromisoformat(d_from) if d_from else d1 - timedelta(days=29)
         if d0 > d1:
-            raise HTTPException(400, "The start date is after the end date")
+            raise HTTPException(400, t("The start date is after the end date"))
         if (d1 - d0).days > 366:
-            raise HTTPException(400, "Reports can cover at most one year")
+            raise HTTPException(400, t("Reports can cover at most one year"))
         return O.build_report(store, cfg.timezone, d0, d1, dog_id=dog, address=address,
                               confirmed_only=confirmed, flagged_only=flagged)
 
@@ -1498,11 +1504,11 @@ def create_app(bark: BarkApp) -> FastAPI:
         return _report(dog, address, d_from, d_to, confirmed, flagged)
 
     def _slug(rep):
-        t = rep["subject"]["title"] if rep["subject"]["kind"] != "all" else "all-dogs"
-        t = "".join(c if c.isalnum() else "-" for c in t.lower()).strip("-")
-        while "--" in t:
-            t = t.replace("--", "-")
-        return f"barktracker-{t}-{rep['period']['from']}-to-{rep['period']['to']}"
+        name = rep["subject"]["title"] if rep["subject"]["kind"] != "all" else fname("all-dogs")
+        name = "".join(c if c.isalnum() else "-" for c in name.lower()).strip("-")
+        while "--" in name:
+            name = name.replace("--", "-")
+        return f"barktracker-{name}-{rep['period']['from']}{fname('-to-')}{rep['period']['to']}"
 
     @app.get("/api/report.csv")
     def report_csv(dog: int | None = None, address: str | None = None,
@@ -1510,7 +1516,7 @@ def create_app(bark: BarkApp) -> FastAPI:
                    confirmed: bool = False, flagged: bool = False, kind: str = "incidents"):
         rep = _report(dog, address, d_from, d_to, confirmed, flagged)
         body = render_csv(rep, kind)
-        name = f"{_slug(rep)}-{'daily' if kind == 'daily' else 'incidents'}.csv"
+        name = f"{_slug(rep)}-{fname('daily') if kind == 'daily' else fname('incidents')}.csv"
         return Response(body.encode("utf-8-sig"), media_type="text/csv; charset=utf-8",
                         headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
@@ -1519,9 +1525,10 @@ def create_app(bark: BarkApp) -> FastAPI:
         ids = [eid for i in rep["incidents"] for eid in i["episode_ids"]]
         names = {d["id"]: d["name"] for d in store.dogs()}
         buf = io.StringIO()
-        w = csv.writer(buf)
-        w.writerow(["Incident", "Clip", f"Time ({rep['timezone']})", "Seconds into clip", "Dog", "Identified",
-                    "Match confidence", "Bark confidence", "Loudness (dBFS)", "Direction (deg)"])
+        w = csv_writer(buf)
+        w.writerow([t("Incident"), t("Clip"), t("Time ({tz})", tz=rep["timezone"]), t("Seconds into clip"), t("Dog"),
+                    t("Identified"), t("Match confidence"), t("Bark confidence"), t("Loudness (dBFS)"),
+                    t("Direction (deg)")])
         inc_of = {eid: i["number"] for i in rep["incidents"] for eid in i["episode_ids"]}
         if ids:
             rows = store.q("SELECT b.*, e.clip_start_ts, e.start_ts est, e.clip_path FROM barks b JOIN episodes e"
@@ -1532,12 +1539,12 @@ def create_app(bark: BarkApp) -> FastAPI:
                 d = r["label_dog_id"] if r["label_dog_id"] is not None else r["pred_dog_id"]
                 if d == NOT_BARK:
                     continue
-                who = "Unknown dog" if d == -1 else names.get(d, "Unidentified") if d is not None else "Unidentified"
-                how = "Confirmed" if r["label_dog_id"] is not None else "Automatic" if r["pred_dog_id"] is not None else ""
+                who = t("Unknown dog") if d == -1 else names.get(d, t("Unidentified")) if d is not None else t("Unidentified")
+                how = t("Confirmed") if r["label_dog_id"] is not None else t("Automatic") if r["pred_dog_id"] is not None else ""
                 dr = dirs.get(r["ts"])
                 w.writerow([inc_of.get(r["episode_id"], ""), Path(r["clip_path"]).name if r["clip_path"] else "",
-                            to_dt(r["ts"]).strftime("%Y-%m-%d %H:%M:%S"),
-                            round(r["ts"] - (r["clip_start_ts"] or r["est"]), 2), who, how,
+                            fmt_stamp(to_dt(r["ts"])),
+                            num(round(r["ts"] - (r["clip_start_ts"] or r["est"]), 2)), who, how,
                             f"{round(r['pred_conf'] * 100)}%" if r["pred_conf"] is not None and r["label_dog_id"] is None else "",
                             f"{round(r['prob'] * 100)}%", round(r["peak_db"]) if r["peak_db"] is not None else "",
                             round(dr["bearing"]) if dr and dr["valid"] else ""])
@@ -1549,24 +1556,25 @@ def create_app(bark: BarkApp) -> FastAPI:
                      confirmed: bool = False, flagged: bool = False):
         rep = _report(dog, address, d_from, d_to, confirmed, flagged)
         return Response(_bark_rows(rep).encode("utf-8-sig"), media_type="text/csv; charset=utf-8",
-                        headers={"Content-Disposition": f'attachment; filename="{_slug(rep)}-barks.csv"'})
+                        headers={"Content-Disposition": 'attachment; filename="%s-%s.csv"' % (_slug(rep), fname("barks"))})
 
     def _ordinance_txt(rep) -> str:
         o, rp = rep["ordinance"], rep["reporter"]
         lines = [f"{o['code_section']}", o["jurisdiction"], "", o["rule_text"], ""]
         if o.get("rule_note"):
             lines += [o["rule_note"], ""]
-        lines += ["Rules used in this report:"] + [f"- {rep['flag_labels'].get(k, k)}: {v}" for k, v in rep["criteria"].items()]
+        lines += [t("Rules used in this report:")] + [f"- {rep['flag_labels'].get(k, k)}: {v}" for k, v in rep["criteria"].items()]
         if o.get("source_url"):
-            lines += ["", f"Source: {o['source_url']}"]
+            lines += ["", t("Source: {url}", url=o["source_url"])]
         if o.get("contacts"):
-            lines += ["", "Where to report:"] + [f"- {c['name']}: {c['phone']}" for c in o["contacts"]]
+            lines += ["", t("Where to report:")] + [f"- {c['name']}: {c['phone']}" for c in o["contacts"]]
         if rp.get("name"):
-            lines += ["", "Prepared by: " + ", ".join(x for x in (rp["name"], rp["address"], rp["phone"], rp["email"]) if x)]
+            lines += ["", t("Prepared by: {who}", who=", ".join(x for x in (rp["name"], rp["address"], rp["phone"], rp["email"]) if x))]
         sm = rep["summary"]
-        lines += ["", f"Period: {rep['period']['from']} to {rep['period']['to']} ({rep['timezone']})",
-                  f"Incidents: {sm['incidents']}, total barking {O.fmt_dur(sm['total_seconds'])}, "
-                  f"{sm['days_with_barking']} of {sm['days_in_period']} days"]
+        lines += ["", t("Period: {a} to {b} ({tz})", a=fmt_day(rep["period"]["from"]), b=fmt_day(rep["period"]["to"]),
+                         tz=rep["timezone"]),
+                  t("Incidents: {n}, total barking {dur}, {days} of {total} days", n=sm["incidents"],
+                    dur=O.fmt_dur(sm["total_seconds"]), days=sm["days_with_barking"], total=sm["days_in_period"])]
         return "\n".join(lines) + "\n"
 
     def _zip(rep, what: str) -> Response:
@@ -1579,19 +1587,19 @@ def create_app(bark: BarkApp) -> FastAPI:
             f"SELECT id, clip_path FROM episodes WHERE id IN ({','.join('?' * len(ids)) or 'NULL'})", ids)}
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
             if what in ("clips", "all"):
-                z.writestr(f"{slug}/incidents.csv", render_csv(rep, "incidents").encode("utf-8-sig"))
-                z.writestr(f"{slug}/daily.csv", render_csv(rep, "daily").encode("utf-8-sig"))
+                z.writestr(f"{slug}/{fname('incidents')}.csv", render_csv(rep, "incidents").encode("utf-8-sig"))
+                z.writestr(f"{slug}/{fname('daily')}.csv", render_csv(rep, "daily").encode("utf-8-sig"))
             if what == "all":
-                z.writestr(f"{slug}/barks.csv", _bark_rows(rep).encode("utf-8-sig"))
-                z.writestr(f"{slug}/ordinance-and-summary.txt", _ordinance_txt(rep))
+                z.writestr(f"{slug}/{fname('barks')}.csv", _bark_rows(rep).encode("utf-8-sig"))
+                z.writestr(f"{slug}/{fname('ordinance-and-summary')}.txt", _ordinance_txt(rep))
                 z.writestr(f"{slug}/report.json", json.dumps(rep, indent=1, default=str))
             for inc in rep["incidents"]:
                 for eid in inc["episode_ids"]:
                     p = paths.get(eid)
                     if p and Path(p).exists():
-                        z.write(p, f"{slug}/{'clips/' if what != 'audio' else ''}incident-{inc['number']:03d}_{Path(p).name}",
+                        z.write(p, f"{slug}/{fname('clips') + '/' if what != 'audio' else ''}{fname('incident')}-{inc['number']:03d}_{Path(p).name}",
                                 compress_type=zipfile.ZIP_STORED)        # WAV barely compresses; don't make the Pi try
-        suffix = {"clips": "", "audio": "-audio", "all": "-everything"}[what]
+        suffix = {"clips": "", "audio": fname("-audio"), "all": fname("-everything")}[what]
         return Response(buf.getvalue(), media_type="application/zip",
                         headers={"Content-Disposition": f'attachment; filename="{slug}{suffix}.zip"'})
 
@@ -1616,36 +1624,72 @@ def create_app(bark: BarkApp) -> FastAPI:
     return app
 
 
+_FILE_DE = {"all-dogs": "alle-hunde", "-to-": "-bis-", "daily": "taeglich", "incidents": "vorfaelle", "barks": "bellen",
+            "incident": "vorfall", "clips": "aufnahmen", "ordinance-and-summary": "verordnung-und-zusammenfassung",
+            "-audio": "-audio", "-everything": "-alles"}
+
+
+def fname(word: str) -> str:
+    """Words in download file names: ASCII-only German names (no umlauts in ZIP/file names)."""
+    return _FILE_DE.get(word, word) if i18n.language() == "de" else word
+
+
+def csv_writer(buf):
+    """Excel in German expects ';' between columns; English output stays comma-separated."""
+    return csv.writer(buf, delimiter=";") if i18n.language() == "de" else csv.writer(buf)
+
+
+def num(x):
+    """A number for a CSV cell: decimal comma in German, unchanged otherwise."""
+    return str(x).replace(".", ",") if i18n.language() == "de" and isinstance(x, float) else x
+
+
+def fmt_day(iso: str) -> str:
+    """'2026-10-30' -> '30.10.2026' in German; unchanged otherwise."""
+    return O.fmt_date(date.fromisoformat(iso)) if i18n.language() == "de" and iso else iso
+
+
+def fmt_stamp(dt: datetime) -> str:
+    if i18n.language() == "de":
+        return f"{O.fmt_date(dt.date())} {O.fmt_clock(dt, seconds=True)}"
+    return dt.strftime("%Y-%m-%d %H:%M:%S")
+
+
+def weekday(d: date) -> str:
+    return O.weekday_short(d) if i18n.language() == "de" else d.strftime("%a")
+
+
 def render_csv(rep: dict, kind: str = "incidents") -> str:
     """One clean table, header row first, no preamble, so it opens directly in Excel/Sheets."""
     tz = rep["timezone"]
     labels = rep["flag_labels"]
     buf = io.StringIO()
-    w = csv.writer(buf)
+    w = csv_writer(buf)
     subject = rep["subject"]["kind"] != "all"
     if kind == "daily":
-        w.writerow(["Date", "Day", "Incidents", "Total barking (m:ss)", "Total barking (seconds)",
-                    "Barks", "Minutes during quiet hours", "Meets criteria"])
+        w.writerow([t("Date"), t("Day"), t("Incidents"), t("Total barking (m:ss)"), t("Total barking (seconds)"),
+                    t("Barks"), t("Minutes during quiet hours"), t("Meets criteria")])
         for d in rep["days"]:
             dt = date.fromisoformat(d["date"])
-            flags = list(d["flags"]) + (["Incident criteria"] if d["flagged_incidents"] else [])
-            w.writerow([d["date"], dt.strftime("%a"), d["incidents"], O.fmt_dur(d["seconds"]),
-                        round(d["seconds"]), d["barks"], round(d["quiet_seconds"] / 60, 1),
+            flags = list(d["flags"]) + ([t("Incident criteria")] if d["flagged_incidents"] else [])
+            w.writerow([fmt_day(d["date"]), weekday(dt), d["incidents"], O.fmt_dur(d["seconds"]),
+                        round(d["seconds"]), d["barks"], num(round(d["quiet_seconds"] / 60, 1)),
                         "; ".join(labels.get(f, f) for f in flags)])
         return buf.getvalue()
-    head = ["Incident", "Date", "Day", f"Start ({tz})", f"End ({tz})", "Duration (m:ss)",
-            "Duration (seconds)", "Total barks"]
+    head = [t("Incident"), t("Date"), t("Day"), t("Start ({tz})", tz=tz), t("End ({tz})", tz=tz), t("Duration (m:ss)"),
+            t("Duration (seconds)"), t("Total barks")]
     if subject:
-        head += ["Barks by " + rep["subject"]["title"], "Identification"]
-    head += ["Dogs heard", "Minutes during quiet hours", "Incident meets", "Day meets", "Clip files", "Notes"]
+        head += [t("Barks by {name}", name=rep["subject"]["title"]), t("Identification")]
+    head += [t("Dogs heard"), t("Minutes during quiet hours"), t("Incident meets"), t("Day meets"), t("Clip files"),
+             t("Notes")]
     w.writerow(head)
     for i in rep["incidents"]:
-        row = [i["number"], i["date"], i["weekday"], i["start"], i["end"], O.fmt_dur(i["duration"]),
+        row = [i["number"], fmt_day(i["date"]), i["weekday"], i["start"], i["end"], O.fmt_dur(i["duration"]),
                round(i["duration"]), i["barks"]]
         if subject:
-            row += [i["subject_barks"], {"confirmed": "Confirmed by reviewer", "automatic": "Automatic match",
-                                         "mixed": "Partly confirmed"}.get(i["identified"], "")]
-        row += ["; ".join(f"{k} x{v}" for k, v in i["dogs"].items()), round(i["quiet_seconds"] / 60, 1),
+            row += [i["subject_barks"], {"confirmed": t("Confirmed by reviewer"), "automatic": t("Automatic match"),
+                                         "mixed": t("Partly confirmed")}.get(i["identified"], "")]
+        row += ["; ".join(f"{k} x{v}" for k, v in i["dogs"].items()), num(round(i["quiet_seconds"] / 60, 1)),
                 "; ".join(labels.get(f, f) for f in i["flags"]), "; ".join(labels.get(f, f) for f in i["day_flags"]),
                 "; ".join(i["clips"]), i["notes"]]
         w.writerow(row)

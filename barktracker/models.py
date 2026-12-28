@@ -16,28 +16,35 @@ import numpy as np
 
 from . import features as F
 from .classifier import Classifier, make_classifier, window_of
+from .i18n import t
 
 
 @dataclass(frozen=True)
 class Model:
     id: str
-    name: str
+    name_en: str            # English text = translation key; read `name` for the one to show
     file: str | None        # in the same folder as detection.model_path
-    note: str
+    note_en: str            # likewise: read `note`
     setting: str            # the setting that holds its threshold
+
+    @property
+    def name(self) -> str:
+        return t(self.name_en)
+
+    @property
+    def note(self) -> str:
+        return t(self.note_en)
 
 
 MODELS = {m.id: m for m in [
     Model("yamnet", "YAMNet", None, "Google's one-second classifier. The lightest, and the default.",
           "detection.bark_threshold"),
-    Model("fmn04", "fmn04", "fmn04.onnx", "Scores every 40 ms. Much better with distant barks than YAMNet; the "
-          "lightest of the three.", "detection.threshold_fmn04"),
+    Model("fmn04", "fmn04", "fmn04.onnx", "Scores every 40 ms. Much better with distant barks than YAMNet; the lightest of the three.", "detection.threshold_fmn04"),
     Model("fmn06", "fmn06", "fmn06.onnx", "Scores every 40 ms. The best balance on a mini PC or a Pi 5.",
           "detection.threshold_fmn06"),
     Model("fmn10", "fmn10", "fmn10.onnx", "Scores every 40 ms. About twice the work of fmn06 for much the same result.",
           "detection.threshold_fmn10"),
-    Model("heuristic", "Basic detector", None, "No model: judges loudness, pitch and length. Mistakes some claps and "
-          "doors for barks.", "detection.bark_threshold"),
+    Model("heuristic", "Basic detector", None, "No model: judges loudness, pitch and length. Mistakes some claps and doors for barks.", "detection.bark_threshold"),
 ]}
 FRAME_MODELS = ("fmn04", "fmn06", "fmn10")
 CHOICES = ("auto", *MODELS)
@@ -66,11 +73,11 @@ def problem(model_id: str, model_path: str) -> str | None:
         return None
     p = path_for(model_id, model_path)
     if not p.exists():
-        return f"{MODELS[model_id].name} isn't installed: run scripts/download_model.sh"
+        return t("{name} isn't installed: run scripts/download_model.sh", name=MODELS[model_id].name)
     if model_id in FRAME_MODELS and not _has("onnxruntime"):
-        return f"{MODELS[model_id].name} needs ONNX Runtime: run scripts/install.sh again"
+        return t("{name} needs ONNX Runtime: run scripts/install.sh again", name=MODELS[model_id].name)
     if model_id == "yamnet" and not _has("ai_edge_litert", "tflite_runtime", "tensorflow"):
-        return "YAMNet needs a TFLite runtime: run scripts/install.sh again"
+        return t("YAMNet needs a TFLite runtime: run scripts/install.sh again")
     return None
 
 

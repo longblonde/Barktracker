@@ -18,13 +18,38 @@ import threading
 import time
 import urllib.request
 
+from .i18n import language, t
+
 log = logging.getLogger(__name__)
+
+
+def N_(text: str) -> str:
+    """Marks a text for translation without translating it yet (constants; translate with t() when shown)."""
+    return text
 
 META = "alerts"
 KINDS = {"webhook": "Webhook (JSON)", "ntfy": "ntfy", "discord": "Discord", "slack": "Slack"}
-WHEN = {"episode": "When a clip ends", "criteria": "When a clip ends and meets a report rule",
-        "ongoing": "While barking, after a while", "daily": "Daily summary", "weekly": "Weekly summary"}
-WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+WHEN = {"episode": N_("When a clip ends"), "criteria": N_("When a clip ends and meets a report rule"),
+        "ongoing": N_("While barking, after a while"), "daily": N_("Daily summary"), "weekly": N_("Weekly summary")}
+WEEKDAYS = [N_("Monday"), N_("Tuesday"), N_("Wednesday"), N_("Thursday"), N_("Friday"), N_("Saturday"), N_("Sunday")]
+# WHEN and WEEKDAYS hold the English keys: show them through t() (or when_labels() / weekday_names()).
+
+
+def when_labels() -> dict[str, str]:
+    return {k: t(v) for k, v in WHEN.items()}
+
+
+def weekday_names() -> list[str]:
+    return [t(v) for v in WEEKDAYS]
+
+
+def _num(x: float, digits: int = 0) -> str:
+    s = f"{x:.{digits}f}"
+    return s.replace(".", ",") if language() == "de" else s
+
+
+def _unknown(k: str) -> str:
+    return t("Unidentified") if k in ("u", "None") else t("unknown")
 
 
 def _blank(**kw) -> dict:
@@ -52,14 +77,14 @@ def load(store, cfg=None) -> list[dict]:
 
 def clean(item: dict) -> dict:
     d = _blank(**{k: v for k, v in item.items() if k in _blank()})
-    d["name"] = str(d["name"] or "").strip()[:60] or KINDS.get(d["kind"], "Alert")
+    d["name"] = str(d["name"] or "").strip()[:60] or KINDS.get(d["kind"], t("Alert"))
     if d["kind"] not in KINDS:
-        raise ValueError("Unknown alert type")
+        raise ValueError(t("Unknown alert type"))
     d["url"] = str(d["url"] or "").strip()
     if not d["url"].startswith(("http://", "https://")):
-        raise ValueError("The address must start with http:// or https://")
+        raise ValueError(t("The address must start with http:// or https://"))
     if d["when"] not in WHEN:
-        raise ValueError("Unknown alert condition")
+        raise ValueError(t("Unknown alert condition"))
     d["min_seconds"] = max(0.0, float(d["min_seconds"] or 0))
     d["minutes"] = max(0.5, float(d["minutes"] or 5))
     try:
@@ -68,7 +93,7 @@ def clean(item: dict) -> dict:
         if not (0 <= int(hh) < 24 and 0 <= int(mm) < 60):
             raise ValueError
     except ValueError:
-        raise ValueError("The time looks like 08:00") from None
+        raise ValueError(t("The time looks like 08:00")) from None
     d["weekday"] = int(d["weekday"]) % 7
     d["enabled"] = bool(d["enabled"])
     d["quiet_hours_only"] = bool(d["quiet_hours_only"])
@@ -83,11 +108,12 @@ def save(store, items: list[dict]) -> list[dict]:
 
 
 def message(ep: dict, dog_names: dict[str, str]) -> tuple[str, dict]:
-    dogs = {dog_names.get(k, "Unidentified" if k in ("u", "None") else "unknown"): v
+    dogs = {dog_names.get(k, _unknown(k)): v
             for k, v in (ep.get("dogs") or {}).items() if k != "0"}
     mins = ep["duration"] / 60
-    length = f"{ep['duration']:.0f} s" if ep["duration"] < 90 else f"{mins:.1f} min"
-    text = f"Barking for {length} ({ep['barks']} barks)" + (f": {', '.join(dogs)}" if dogs else "")
+    length = t("{n} s", n=_num(ep["duration"])) if ep["duration"] < 90 else t("{n} min", n=_num(mins, 1))
+    text = t("Barking for {length} ({barks} barks)", length=length, barks=ep["barks"]) + \
+        (f": {', '.join(dogs)}" if dogs else "")
     return text, dogs
 
 
@@ -157,7 +183,7 @@ def test(item: dict) -> None:
     """Send a sample alert right away (raises if it fails)."""
     item = clean(item)
     send(item, {"test": True, "duration": 42, "barks": 17, "dogs": {"Rex": 17}},
-         "Test from BarkTracker: barking for 42 s (17 barks): Rex")
+         t("Test from BarkTracker: barking for 42 s (17 barks): Rex"))
 
 
 # ---- alerts that aren't about a finished clip -------------------------------------------------------
@@ -197,10 +223,11 @@ def check_ongoing(store, cfg, ep, sent: set, now: float | None = None) -> int:
     if not items:
         return 0
     names = {str(d["id"]): d["name"] for d in store.dogs()}
-    who = [names.get(k, "Unidentified" if k in ("u", "None") else "unknown") for k in dogs]
-    text = f"Still barking: {mins:.0f} min so far ({ep.barks} barks)" + (f": {', '.join(who)}" if who else "")
+    who = [names.get(k, _unknown(k)) for k in dogs]
+    text = t("Still barking: {minutes} min so far ({barks} barks)", minutes=_num(mins), barks=ep.barks) + \
+        (f": {', '.join(who)}" if who else "")
     _fire(store, items, {"episode_id": ep.id, "start_ts": ep.start_ts, "minutes": round(mins, 1),
-                         "barks": ep.barks, "dogs": who, "ongoing": True}, text, "BarkTracker: still barking")
+                         "barks": ep.barks, "dogs": who, "ongoing": True}, text, t("BarkTracker: still barking"))
     return len(items)
 
 
@@ -230,17 +257,23 @@ def summary(store, cfg, t0: float, t1: float, dogs: list[int] | None = None) -> 
         keep.append({**e, "subject_barks": e["bark_count"]})
         for k, v in split.items():
             if not want or k in want:
-                nm = names.get(k, "Unidentified")
+                nm = names.get(k, t("Unidentified"))
                 by_dog[nm] = by_dog.get(nm, 0.0) + dur * v / tot
     o = O.get_ordinance(store)
     incs = O.build_incidents(keep, o["thresholds"], O.Clock(cfg.timezone), o["rules"])
     hits = sum(1 for i in incs if i["flags"])
     fmt = O.fmt_dur
     if not n:
-        text = "No barking."
+        text = t("No barking.")
     else:
-        text = (f"{fmt(total)} of barking in {n} clip{'s' if n != 1 else ''}, longest {fmt(longest)}."
-                + (f" {hits} incident{'s' if hits != 1 else ''} met your report rules." if hits else "")
+        head = (t("{total} of barking in {n} clip, longest {longest}.", total=fmt(total), n=n, longest=fmt(longest))
+                if n == 1 else
+                t("{total} of barking in {n} clips, longest {longest}.", total=fmt(total), n=n, longest=fmt(longest)))
+        met = ""
+        if hits:
+            met = " " + (t("{n} incident met your report rules.", n=hits) if hits == 1
+                         else t("{n} incidents met your report rules.", n=hits))
+        text = (head + met
                 + (" " + ", ".join(f"{k} {fmt(v)}" for k, v in sorted(by_dog.items(), key=lambda x: -x[1])[:5]) + "."
                    if by_dog else ""))
     return text, {"clips": n, "seconds": round(total), "longest": round(longest), "incidents_meeting_rules": hits,
@@ -270,7 +303,7 @@ def check_scheduled(store, cfg, now: float | None = None) -> int:
             continue
         days = 7 if weekly else 1
         text, data = summary(store, cfg, now - days * 86400, now, i.get("dogs"))
-        title = f"BarkTracker: last {'7 days' if weekly else '24 hours'}"
+        title = t("BarkTracker: last 7 days") if weekly else t("BarkTracker: last 24 hours")
         store.set_meta("alerts_status", {**status(store), i["id"]: {**(status(store).get(i["id"]) or {}), "period": period}})
         _fire(store, [i], {**data, "summary": True, "period": "week" if weekly else "day"}, text, title)
         fired += 1
