@@ -728,7 +728,6 @@ body.kiosk .beat { grid-template-rows: 1fr auto auto; }
 .cand-table th { vertical-align: bottom; }
 .mcompare { display: grid; gap: 10px; }
 .mcompare h3 { font: 600 15px var(--display); margin: 4px 0 0; }
-.mcompare > .btn { justify-self: start; }
 .mpick { gap: 8px; align-items: center; flex-wrap: wrap; }
 .mchip::before { content: none; }
 .mchip[disabled] { opacity: .45; cursor: not-allowed; }

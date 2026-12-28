@@ -41,8 +41,9 @@ and every comparison shows on which side of its own line a score lands.
 - **Low cut.** Judges loudness only by the sound above a frequency you choose (200 Hz to start with), so
   traffic, wind and machine hum can't hide a bark from the loudness trigger. Recordings, the logged
   loudness and the sound model still get everything. Off by default.
-- **Clips → open a clip → Compare models.** Scores the saved clip with the models you pick: a strip per
-  model with its score over time, and a table with every sound. Nothing in the log changes.
+- **Clips → open a clip → Compare models.** Pick the models and press **Compare**; nothing is calculated
+  before that. You get a strip per model with its score over time, and a table with every sound. Nothing in
+  the log changes.
 - **Tuning → a capture.** One column per model. **Judge with** chooses whose scores decide the Result
   column and the what-if sliders; **Compare with** adds another model.
 

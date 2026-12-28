@@ -42,11 +42,12 @@ function askChoice(title, text, choices) {
 }
 
 // ---- Clips: compare models on one saved clip -----------------------------------------------------
-async function compareClip(box, id, clipLen, play) {
-  const info = await loadModels(true);
-  if (!box.isConnected) return;
-  const chosen = usualModels(info);
-  box.innerHTML = `<div class="row spread"><h3>Compare models</h3><span class="small muted">Nothing in the log changes.</span></div>
+// Opening a clip only shows the choice of models. Nothing is calculated until Compare is pressed.
+function compareClip(box, id, clipLen, play) {
+  if (!MODELS.info) { box.remove(); return; }
+  const chosen = usualModels(MODELS.info);
+  box.innerHTML = `<h3>Compare models</h3>
+    <p class="small muted" style="margin:0">Choose models and press Compare to have them listen to this clip again. Nothing in the log changes.</p>
     <div class="row mpick">${modelChips(chosen, "data-m")}<button type="button" class="btn" data-go>Compare</button></div>
     <div class="mresult" aria-live="polite"></div>`;
   const out = box.querySelector(".mresult");
@@ -54,15 +55,16 @@ async function compareClip(box, id, clipLen, play) {
     chosen.has(b.dataset.m) ? chosen.delete(b.dataset.m) : chosen.add(b.dataset.m);
     b.setAttribute("aria-pressed", chosen.has(b.dataset.m));
   });
-  const go = async () => {
+  const btn = box.querySelector("[data-go]");
+  btn.onclick = async () => {
     if (!chosen.size) { toast("Choose at least one model"); return; }
+    btn.disabled = true;
     const ids = MODELS.list.map((m) => m.id).filter((m) => chosen.has(m));
     out.innerHTML = `<p class="small muted">Listening to the clip again…</p>`;
     try { const r = await api(`/api/episodes/${id}/compare?models=${ids.join(",")}`); if (out.isConnected) drawComparison(out, r, ids, clipLen || r.seconds, play); }
     catch (e) { out.innerHTML = `<div class="notice err">${esc(e.message)}</div>`; }
+    btn.disabled = false;
   };
-  box.querySelector("[data-go]").onclick = go;
-  go();
 }
 
 function drawComparison(out, r, ids, len, play) {

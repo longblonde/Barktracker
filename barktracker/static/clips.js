@@ -190,7 +190,7 @@ async function clipDetail(box, id, row) {
       <audio controls preload="auto" src="/api/episodes/${id}/audio"></audio>`
       : `<div class="notice">${ep.false_positive ? "The audio was deleted. Its sounds are still used to recognize this false alarm." : "The audio was removed by the storage rules (Settings → Storage). The log entry is kept."}</div>`}
     <div class="labeler"></div>
-    ${ep.has_clip && !ep.live ? `<div class="mcompare"><button type="button" class="btn" data-compare>Compare models</button></div>` : ""}
+    ${ep.has_clip && !ep.live ? `<div class="mcompare"></div>` : ""}
     <div class="clipfoot">
       <textarea rows="1" placeholder="Note: mail carrier, squirrel, doorbell…" aria-label="Note">${esc(ep.note)}</textarea>
       <button class="btn" data-act="note">Save note</button>
@@ -224,10 +224,9 @@ async function clipDetail(box, id, row) {
       aud.currentTime = ((ev.clientX - r.left) / r.width) * clipLen; stopAt = null; aud.play();
     });
   }
-  const cmp = q("[data-compare]");
-  if (cmp) cmp.onclick = () => compareClip(q(".mcompare"), id, clipLen, (from, to) => {
+  if (q(".mcompare")) compareClip(q(".mcompare"), id, clipLen, (from, to) => {
     aud.currentTime = Math.max(0, from - (to == null ? 0 : 0.25)); stopAt = to == null ? null : to + 0.35; aud.play();
-  }).catch((e) => toast(e.message));
+  });
   function drawMarks() {
     if (!marks) return;
     marks.innerHTML = ep.barks.map((b) => {
