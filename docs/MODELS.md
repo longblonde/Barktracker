@@ -118,6 +118,10 @@ the chosen model was set in `config.yaml`, set `detection.mode` back to `auto` f
   loudness in the log; `det.trace` and `det.floor` are what the gate compares.
 - **TFLite interpreters aren't thread-safe.** The live detector and the second pass have their own instances;
   everything else goes through `Pool.use()` and holds the lock it returns.
+- **ONNX Runtime threads must not spin while idle** (`session.intra_op.allow_spinning = 0`). Checks are rare,
+  but after each one a worker busy-waits for 2^20 pause steps by default. On CPUs with the TPAUSE instruction
+  (Intel N100 and other recent Intel cores) a step is 1,000 clock ticks, about 1.3 s in all, which kept a core
+  about 70% busy. Older CPUs hardly show it, so measure on an N100. Set it for every new ONNX session.
 - **The second model must never break or change the detector.** Its errors are caught and switch it off.
 - **Old clips are never recounted on their own** after a switch; `REFINE_VERSION` is a separate mechanism for
   changes to the second-pass logic itself.

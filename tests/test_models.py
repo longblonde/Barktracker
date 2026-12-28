@@ -314,5 +314,7 @@ def test_real_fmn_models_load_and_stay_quiet_on_silence(name):
         pytest.skip("model not downloaded")
     clf = C.make_classifier(name, str(MODELS_DIR / "yamnet.tflite"))
     assert clf.id == name and len(clf.labels) == 447 and len(clf.dog_idx) == 7
+    # idle threads must sleep: on an Intel N100 they would otherwise keep a core busy after every check
+    assert clf.sess.get_session_options().get_session_config_entry("session.intra_op.allow_spinning") == "0"
     noise = np.random.default_rng(0).normal(0, 0.003, 12 * F.SR).astype(np.float32)
     assert clf.judge(window_of(noise), 5 * F.SR)[0] < 0.05 and clf.track(noise)[0].max() < 0.05

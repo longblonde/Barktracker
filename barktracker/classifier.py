@@ -176,6 +176,9 @@ class FrameClassifier(Classifier):
         import onnxruntime as ort
         opt = ort.SessionOptions()
         opt.intra_op_num_threads = 2
+        # Let the worker thread sleep between checks. By default it busy-waits for about a million "pause"
+        # steps first; on CPUs with TPAUSE (Intel N100) that's over a second of a full core per check.
+        opt.add_session_config_entry("session.intra_op.allow_spinning", "0")
         self.sess = ort.InferenceSession(model_path, opt, providers=["CPUExecutionProvider"])
         self.id = self.name = model_id
         meta = self.sess.get_modelmeta().custom_metadata_map
