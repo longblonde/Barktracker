@@ -22,14 +22,13 @@ from pathlib import Path
 import numpy as np
 
 from . import features as F
-from .classifier import WINDOW
+from . import models
+from .classifier import window_of
 from .storage import NOT_BARK, Store
 
 log = logging.getLogger(__name__)
 
 FRAME = int(0.05 * F.SR)
-PRE_ONSET = int(0.25 * F.SR)
-ALT_SHIFT = int(0.2 * F.SR)
 CANDIDATE_RISE_DB = 6.0          # sounds this far over the clip's background become candidates
 
 SCHEMA = """
@@ -74,8 +73,9 @@ def verdict(c: dict, s: dict) -> dict:
 
 def current_settings(cfg) -> dict:
     d = cfg.detection
-    return {"trigger_db": d.trigger_db, "min_level": d.min_level_dbfs, "threshold": d.bark_threshold,
-            "suppress": d.suppress_learned_false_positives}
+    model = models.resolve(d.mode, d.model_path)
+    return {"trigger_db": d.trigger_db, "min_level": d.min_level_dbfs, "threshold": d.threshold_for(model),
+            "suppress": d.suppress_learned_false_positives, "model": model}
 
 
 def settings_from(cfg, trigger_db=None, min_level=None, threshold=None) -> dict:
@@ -90,17 +90,21 @@ def settings_from(cfg, trigger_db=None, min_level=None, threshold=None) -> dict:
 
 
 # ---- analysing a capture ---------------------------------------------------------------------
-def frame_levels(x: np.ndarray) -> np.ndarray:
+def frame_levels(x: np.ndarray, above_hz: float | None = None) -> np.ndarray:
     n = len(x) // FRAME
     if not n:
         return np.zeros(0)
+    if above_hz:
+        return np.array([F.dbfs_above(x[i * FRAME:(i + 1) * FRAME], above_hz) for i in range(n)])
     fr = x[:n * FRAME].reshape(n, FRAME).astype(np.float64)
     return 10 * np.log10(np.mean(fr * fr, axis=1) + 1e-12)
 
 
-def analyze(x: np.ndarray, trace: list, classifier, identifier=None, live_events: list | None = None) -> list[dict]:
+def analyze(x: np.ndarray, trace: list, classifier, identifier=None, live_events: list | None = None,
+            above_hz: float | None = None) -> list[dict]:
     """Every sound in a capture, measured and scored the way the live detector would."""
-    lv = frame_levels(x)
+    lv = frame_levels(x, above_hz)
+    get = window_of(x)
     if trace and len(trace) >= len(lv) * 0.8:
         fl = np.array([t[2] for t in trace], dtype=float)
         fl = np.pad(fl, (0, max(0, len(lv) - len(fl))), mode="edge")[:len(lv)]
@@ -124,17 +128,7 @@ def analyze(x: np.ndarray, trace: list, classifier, identifier=None, live_events
         c = {"t": round(on / F.SR, 3), "end": round(max(end, on + int(0.08 * F.SR)) / F.SR, 3),
              "peak": round(peak, 1), "floor": round(floor, 1), "rise": round(peak - floor, 1)}
         if classifier is not None:
-            best, detail = -1.0, {}
-            for shift in (0, ALT_SHIFT):              # same two placements the live detector tries
-                w0 = on - PRE_ONSET - shift
-                win = x[max(0, w0):max(0, w0) + WINDOW]
-                if w0 < 0:
-                    win = np.concatenate([np.zeros(-w0, np.float32), x[:max(0, WINDOW + w0)]])
-                if len(win) < WINDOW:
-                    win = np.pad(win, (0, WINDOW - len(win)))
-                p, d = classifier.bark_probability(win)
-                if p > best:
-                    best, detail = p, d
+            best, detail = classifier.judge(get, on)
             c.update(prob=round(float(best), 3), other=detail.get("other"),
                      other_score=round(float(detail.get("other_score", 0.0)), 2))
         seg = x[max(0, on - int(0.03 * F.SR)):max(end, on + int(0.2 * F.SR))]
@@ -151,10 +145,23 @@ def analyze(x: np.ndarray, trace: list, classifier, identifier=None, live_events
     return out
 
 
+def scored_by(c: dict, model: str, row_model: str | None) -> dict | None:
+    """A capture's sound as `model` scored it, or None if it hasn't. A capture's own scores come from
+    the model in use at the time (captures from before models could be chosen: YAMNet)."""
+    if model in (c.get("probs") or {}):
+        return {**c, **c["probs"][model]}
+    return c if model == (row_model or "yamnet") else None
+
+
 # ---- the review pool ---------------------------------------------------------------------------
 def ensure_schema(store: Store) -> None:
     with store.tx() as c:
         c.executescript(SCHEMA)
+        cols = {r[1] for r in c.execute("PRAGMA table_info(missed)")}
+        if "source" not in cols:            # 'you' pressed "I hear barking", or the 'second' model heard it
+            c.execute("ALTER TABLE missed ADD COLUMN source TEXT NOT NULL DEFAULT 'you'")
+        if "model" not in cols:             # whose scores `analysis` holds (others are under its "probs")
+            c.execute("ALTER TABLE missed ADD COLUMN model TEXT")
 
 
 def write_wav(path: Path, x: np.ndarray) -> None:
@@ -171,10 +178,16 @@ def row_view(r: dict, s: dict | None = None) -> dict:
     marked = set(json.loads(r["marked"])) if r.get("marked") else set()
     out = {"id": r["id"], "created": r["created"], "start_ts": r["start_ts"], "seconds": r["seconds"],
            "status": r["status"], "episode_id": r["episode_id"], "note": r.get("note") or "",
+           "source": r.get("source") or "you", "model": r.get("model") or "yamnet",
            "analyzed": cands is not None,
            "has_audio": bool(r["clip_path"]) and Path(r["clip_path"]).exists()}
     if cands is not None and s is not None:
+        own = r.get("model") or "yamnet"
+        for c in cands:                      # every model that has scored it, side by side
+            c["scores"] = {own: {k: c.get(k) for k in ("prob", "other", "other_score")}, **(c.get("probs") or {})}
+        cands = [scored_by(c, s["model"], own) or c for c in cands] if s.get("model") else cands
         for i, c in enumerate(cands):
+            c.pop("probs", None)
             c["i"] = i
             c["verdict"] = verdict(c, s)
             c["marked"] = i in marked
@@ -187,15 +200,17 @@ def row_view(r: dict, s: dict | None = None) -> dict:
 def suggest(store: Store, cfg) -> dict:
     """From the barks you marked in captures (and the sounds you didn't), the gentlest settings
     that would have counted them, and what else those settings would let through."""
-    rows = store.q("SELECT analysis, marked, status FROM missed WHERE analysis IS NOT NULL"
+    rows = store.q("SELECT analysis, marked, status, model FROM missed WHERE analysis IS NOT NULL"
                    " AND status IN ('added', 'dismissed')")
     barks, others = [], []
+    cur = current_settings(cfg)
     for r in rows:
         cands = json.loads(r["analysis"])
         marked = set(json.loads(r["marked"])) if r["marked"] else set()
         for i, c in enumerate(cands):
-            (barks if i in marked else others).append(c)
-    cur = current_settings(cfg)
+            c = scored_by(c, cur["model"], r["model"])      # only this model's scores say anything here
+            if c is not None:
+                (barks if i in marked else others).append(c)
     if not barks:
         return {"barks": 0, "others": len(others), "current": cur}
     missed = [c for c in barks if verdict(c, cur)["kind"] != "bark"]
@@ -210,7 +225,8 @@ def suggest(store: Store, cfg) -> dict:
         sug["trigger_db"] = float(max(3, math.floor(min(rises) * 2) / 2 - 0.5))
     low = [p for p in probs if p < cur["threshold"]]
     if low:
-        sug["threshold"] = float(max(0.1, math.floor((min(low) - 0.02) * 20) / 20))
+        least = 0.05 if cur["model"] in models.FRAME_MODELS else 0.1
+        sug["threshold"] = float(max(least, math.floor((min(low) - 0.02) * 20) / 20))
     caught = sum(1 for c in barks if verdict(c, sug)["kind"] == "bark")
     extra = sum(1 for c in others if verdict(c, sug)["kind"] == "bark")
     extra_now = sum(1 for c in others if verdict(c, cur)["kind"] == "bark")

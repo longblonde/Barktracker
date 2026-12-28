@@ -21,7 +21,7 @@ import numpy as np
 
 from . import clockfix
 from . import features as F
-from .classifier import WINDOW, Classifier
+from .classifier import ALT_SHIFT, PRE_ONSET, WINDOW, Classifier
 from .clips import ClipWriter, clip_path_for
 from .config import Config
 from .identify import DogIdentifier
@@ -30,13 +30,14 @@ from .storage import NOT_BARK, Store
 log = logging.getLogger(__name__)
 
 FRAME = int(0.05 * F.SR)          # 800 samples
-PRE_ONSET = int(0.25 * F.SR)      # classifier window starts this long before the onset
-POST_ONSET = WINDOW - PRE_ONSET   # ...and needs this much audio after it
-ALT_SHIFT = int(0.2 * F.SR)       # second try with the attack placed later in the window
+POST_ONSET = WINDOW - PRE_ONSET   # audio after the onset needed to locate the bark (models may need more)
 RING_SECONDS = 63.0               # recent audio kept in memory: "I hear barking" saves up to 60 s
 NEAR_DB = 6.0                     # a sound this far over the background that never reaches the
                                   # trigger is logged as "too quiet" for the tuning page
 TUNE_ACTIVE_SECONDS = 15.0        # while the tuning page is open, quiet sounds get scored too
+SECOND_WAIT = 4.0                 # a bark only the second model heard is saved this long afterwards...
+SECOND_SECONDS = 15.0             # ...with this much audio...
+SECOND_EVERY = 60.0               # ...and at most this often
 
 
 def _snap(dq) -> list:
@@ -71,6 +72,12 @@ class BarkDetector:
                  on_episode: Callable[[dict], None] | None = None):
         self.cfg, self.det, self.clipcfg = cfg, cfg.detection, cfg.clips
         self.classifier = classifier
+        self.second: Classifier | None = None      # listens along for comparison; never counts anything
+        self.on_check: Callable[..., None] | None = None         # both models' scores for a sound
+        self.on_second_only: Callable[[float], None] | None = None   # it heard barking the main one didn't
+        self.second_busy = -10 ** 12
+        self.second_heard: int | None = None       # where that was, until it's saved
+        self.second_saved = -10 ** 12
         self.store = store
         self.identifier = identifier
         self.on_episode = on_episode
@@ -112,6 +119,24 @@ class BarkDetector:
         self.tune_until = 0.0
 
     # ------------------------------------------------------------------ input
+    @property
+    def threshold(self) -> float:
+        """The score the model in use needs (each model has its own)."""
+        return self.det.threshold_for(self.classifier.id)
+
+    @property
+    def post(self) -> int:
+        """Audio needed after an onset before it can be judged."""
+        return max(POST_ONSET, self.classifier.post, self.second.post if self.second else 0)
+
+    def gate_level(self, frame: np.ndarray) -> float:
+        """How loud a frame is for the loudness check: everything, or only what's above the low cut."""
+        return F.dbfs_above(frame, self.det.highpass_hz) if self.det.highpass else F.dbfs(frame)
+
+    def restart_floor(self) -> None:
+        """Learn the background again (the low cut changed, so levels aren't comparable)."""
+        self.floor = None
+
     def ts_of(self, idx: int) -> float:
         return (self.base_ts or 0.0) + idx / F.SR
 
@@ -160,7 +185,7 @@ class BarkDetector:
     def flush(self) -> None:
         """Process whatever is pending and close any open episode (end of file / shutdown)."""
         silence = np.zeros(FRAME, np.float32)
-        for _ in range(int(POST_ONSET / FRAME) + 2):
+        for _ in range(int(self.post / FRAME) + 2):
             self._frame(silence * 0)
         if self.ep:
             self._close_episode()
@@ -168,11 +193,11 @@ class BarkDetector:
     # ------------------------------------------------------------- per frame
     def _frame(self, frame: np.ndarray) -> None:
         idx = self.n
-        level = F.dbfs(frame)
+        level = self.gate_level(frame)
         # live EQ for the dashboard: instant rise, quick decay so 20 Hz readers don't miss peaks
         self.eq = np.maximum(F.eq_bands(frame), self.eq * 0.55)
         self.ring.append((idx, frame))
-        self.levels.append((idx, level))
+        self.levels.append((idx, F.dbfs(frame) if self.det.highpass else level))   # loudness as logged
         self.spec.append((idx, F.spec_column(frame)))
         self.n += FRAME
         if self.floor is None:
@@ -211,11 +236,14 @@ class BarkDetector:
             self.ep.tail.append(frame)
 
         # classify any onsets that now have enough audio after them
-        while self.pending and self.n >= self.pending[0][0] + POST_ONSET:
+        post = self.post
+        while self.pending and self.n >= self.pending[0][0] + post:
             p = self.pending.pop(0)
             self._classify(p[0], soft=p[1])
-        while self.near_pending and self.n >= self.near_pending[0]["idx"] + POST_ONSET:
+        while self.near_pending and self.n >= self.near_pending[0]["idx"] + post:
             self._score_near(self.near_pending.pop(0))
+        if self.second_heard is not None and self.n >= self.second_heard + int(SECOND_WAIT * F.SR):
+            self._save_second_only()
 
         if (self.ep is not None and not self.pending
                 and (self.n - self.ep.last_bark_end_idx) / F.SR > self.det.episode_gap):
@@ -233,6 +261,13 @@ class BarkDetector:
         x = np.concatenate(parts)
         return x[max(0, start - first): max(0, start - first) + (end - start)]
 
+    def _window(self, start: int, end: int) -> np.ndarray:
+        """Audio between two samples, with silence for anything no longer (or not yet) in memory."""
+        first = self.ring[0][0] if self.ring else 0
+        lead = min(max(0, first - start), end - start)
+        x = self._audio(start + lead, end)
+        return np.pad(x, (lead, max(0, end - start - lead - len(x))))
+
     # ---------------------------------------------------- tuning page support
     def tuning_active(self) -> bool:
         return time.time() < self.tune_until
@@ -242,13 +277,13 @@ class BarkDetector:
         self.event_seq += 1
         ev = {"id": self.event_seq, "idx": idx, "ts": round(self.ts_of(idx), 3), "kind": kind,
               "trigger_db": self.det.trigger_db, "min_level": self.det.min_level_dbfs,
-              "threshold": self.det.bark_threshold, **kw}
+              "threshold": self.threshold, "model": self.classifier.id, **kw}
         self.events.append(ev)
         return ev
 
     def _sound_stats(self, onset: int) -> tuple[float, float]:
         """Peak level over the next ~0.5 s, and the background just before (what the gate compared)."""
-        peak = max((l for i, l in self.levels if onset - FRAME <= i < onset + int(0.5 * F.SR)), default=-120.0)
+        peak = max((l for i, l, _ in self.trace if onset - FRAME <= i < onset + int(0.5 * F.SR)), default=-120.0)
         fl = next((f for i, _, f in reversed(self.trace) if i <= onset), self.floor or -90.0)
         return round(float(peak), 1), round(float(fl), 1)
 
@@ -286,14 +321,8 @@ class BarkDetector:
         idx = ev.pop("idx")
         if idx - self.last_near_scored >= int(0.3 * F.SR):
             self.last_near_scored = idx
-            win = self._audio(idx - PRE_ONSET, idx + POST_ONSET)
-            if len(win) >= WINDOW // 2:
-                prob, detail = self.classifier.bark_probability(win)
-                alt = self._audio(idx - PRE_ONSET - ALT_SHIFT, idx + POST_ONSET - ALT_SHIFT)
-                if len(alt) >= WINDOW // 2:
-                    p2, d2 = self.classifier.bark_probability(alt)
-                    if p2 > prob:
-                        prob, detail = p2, d2
+            if self.ring and idx + POST_ONSET - self.ring[0][0] >= WINDOW // 2:
+                prob, detail = self.classifier.judge(self._window, idx)
                 ev.update(prob=round(prob, 3), other=detail.get("other"),
                           other_score=round(detail.get("other_score", 0.0), 2))
         self._event(idx, "quiet", **ev)
@@ -326,21 +355,16 @@ class BarkDetector:
             "floor": round(self.floor or -90, 1),
             "trigger_level": round(max((self.floor or -90) + self.det.trigger_db, self.det.min_level_dbfs), 1),
             "settings": {"trigger_db": self.det.trigger_db, "min_level": self.det.min_level_dbfs,
-                         "threshold": self.det.bark_threshold},
+                         "threshold": self.threshold, "model": self.classifier.id},
         }
 
     def _classify(self, onset: int, soft: bool = False) -> None:
         if onset < self.busy_until:
             return
         win = self._audio(onset - PRE_ONSET, onset + POST_ONSET)
+        clf, need = self.classifier, self.threshold      # the model can be switched while this runs
         t0 = time.perf_counter()
-        prob, detail = self.classifier.bark_probability(win)
-        if prob < self.det.bark_threshold:
-            # the model is sensitive to where the bark sits in its window: try it a little later
-            alt = self._audio(onset - PRE_ONSET - ALT_SHIFT, onset + POST_ONSET - ALT_SHIFT)
-            p2, d2 = self.classifier.bark_probability(alt)
-            if p2 > prob:
-                prob, detail = p2, d2
+        prob, detail = clf.judge(self._window, onset, need)
         self.last_classify_ms = (time.perf_counter() - t0) * 1000
         self.last_prob, self.last_detail = prob, detail
         top, score = detail.get("other"), detail.get("other_score")
@@ -351,7 +375,9 @@ class BarkDetector:
         info = {"prob": round(prob, 3), "peak": peak0, "floor": floor0, "rise": round(peak0 - floor0, 1),
                 "other": detail.get("other"), "other_score": round(detail.get("other_score", 0.0), 2),
                 "soft": soft}
-        if prob < self.det.bark_threshold:
+        if self.second is not None:
+            info.update(self._listen_along(clf, prob, need, win, onset, soft))
+        if prob < need:
             self._event(onset, "not_bark", **info)
             return
 
@@ -399,6 +425,41 @@ class BarkDetector:
         self.store.finish_episode(ep.id, self.ts_of(ep.last_bark_end_idx), ep.barks, ep.peak_db,
                                   ep.max_prob, None)
 
+    def _listen_along(self, clf: Classifier, prob: float, need: float, win: np.ndarray, onset: int,
+                      soft: bool) -> dict:
+        """What the second model makes of the same sound. It never changes what is counted: scores
+        are noted, and barking only it heard is saved as a capture to review."""
+        sec = self.second
+        need2 = self.det.threshold_for(sec.id)
+        try:
+            p2, _ = sec.judge(self._window, onset, need2)
+        except Exception:  # noqa: BLE001 - the comparison must never stop the detector
+            log.exception("The second model failed; switching it off until the next change")
+            self.second = None
+            return {}
+        ok, ok2 = prob >= need, p2 >= need2
+        if self.on_check and (not soft or ok or ok2) and onset >= self.second_busy:
+            self.on_check(self.ts_of(onset), clf.id, prob, ok, sec.id, p2, ok2)
+        if ok2 and not ok and onset >= self.second_busy:
+            located = self._locate(win, onset)
+            self.second_busy = located[1] if located else onset + int(0.5 * F.SR)
+            if located and self.second_heard is None and (onset - self.second_saved) / F.SR >= SECOND_EVERY:
+                self.second_heard = onset
+        return {"model2": sec.id, "prob2": round(p2, 3), "ok2": ok2}
+
+    def _save_second_only(self) -> None:
+        at, self.second_heard = self.second_heard, None
+        ep = self.ep
+        # part of a clip that is being recorded anyway: compare the models there instead
+        if ep is not None and at <= ep.last_bark_end_idx + int(self.clipcfg.postroll * F.SR):
+            return
+        self.second_saved = at
+        if self.on_second_only:
+            try:
+                self.on_second_only(SECOND_SECONDS)
+            except Exception:  # noqa: BLE001
+                log.exception("Saving what the second model heard failed")
+
     def _locate(self, win: np.ndarray, onset: int) -> tuple[int, int] | None:
         """Absolute (onset, end) sample indices of the bark inside a classifier window."""
         w0 = onset - PRE_ONSET
@@ -429,7 +490,8 @@ class BarkDetector:
         except OSError as e:
             log.error("Could not write clip %s: %s", path, e)
             path = None
-        ep_id = self.store.create_episode(start_ts, str(path) if path else None, self.ts_of(clip_start))
+        ep_id = self.store.create_episode(start_ts, str(path) if path else None, self.ts_of(clip_start),
+                                          self.classifier.id)
         self.ep = Episode(id=ep_id, start_idx=onset, start_ts=start_ts, writer=writer,
                           clip_start_idx=clip_start, last_bark_end_idx=onset)
         log.info("Barking started (episode %d)", ep_id)
@@ -468,6 +530,7 @@ class BarkDetector:
         ep = self.ep
         return {
             "classifier": self.classifier.name,
+            "second": self.second.name if self.second else None,
             "level_db": round(self.prev_level, 1),
             "floor_db": round(self.floor, 1) if self.floor is not None else None,
             "trigger_db": round(max((self.floor or -90) + self.det.trigger_db, self.det.min_level_dbfs), 1),

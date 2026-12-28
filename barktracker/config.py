@@ -22,11 +22,17 @@ class AudioConfig:
 
 @dataclass
 class DetectionConfig:
-    mode: str = "auto"                   # auto | yamnet | heuristic
-    model_path: str = "models/yamnet.tflite"
+    mode: str = "auto"                   # the sound model: auto | yamnet | fmn04 | fmn06 | fmn10 | heuristic
+    second_model: str = ""               # a second model that listens along for comparison ("" = off)
+    model_path: str = "models/yamnet.tflite"   # YAMNet; the fmn models live in the same folder
     trigger_db: float = 10.0             # frame must exceed noise floor by this much to wake the classifier
     min_level_dbfs: float = -55.0        # ignore anything quieter than this regardless of floor
-    bark_threshold: float = 0.35         # classifier probability needed to count a bark
+    highpass: bool = False               # ignore sound below highpass_hz when judging loudness (rumble,
+    highpass_hz: float = 200.0           # traffic, wind); clips and the sound model still get everything
+    bark_threshold: float = 0.35         # score needed to count a bark: YAMNet and the basic detector
+    threshold_fmn04: float = 0.20        # ...and the fmn models, whose scores are on another scale
+    threshold_fmn06: float = 0.20
+    threshold_fmn10: float = 0.20
     min_bark_interval: float = 0.25      # seconds between counted bark onsets
     classify_cooldown: float = 0.30      # min seconds between classifier runs during sustained noise
     episode_gap: float = 8.0             # barks closer than this merge into one episode
@@ -34,6 +40,9 @@ class DetectionConfig:
     noise_floor_adapt: float = 0.02      # EMA rate for noise floor tracking (per frame)
     suppress_learned_false_positives: bool = True
     refine: bool = True                  # re-scan each finished clip to place barks exactly
+
+    def threshold_for(self, model_id: str) -> float:
+        return getattr(self, f"threshold_{model_id}", self.bark_threshold)
 
 
 @dataclass

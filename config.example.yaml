@@ -15,11 +15,20 @@ audio:
   gain_db: 0                   # software boost for quiet mics (try 6-12)
 
 detection:
-  mode: auto                   # auto (YAMNet if installed, else basic) | yamnet | heuristic
-  model_path: models/yamnet.tflite
+  mode: auto                   # the sound model: auto (YAMNet if installed, else basic) | yamnet |
+                               # fmn04 | fmn06 | fmn10 | heuristic. fmn06 hears distant barks far better
+                               # and suits a mini PC such as an Intel N100 (docs/MODELS.md)
+  second_model: ""             # a second model that listens along to compare; never changes the count
+  model_path: models/yamnet.tflite     # the fmn models are looked for in the same folder
   trigger_db: 10               # how far above background noise a sound must be to get checked
   min_level_dbfs: -55          # ignore anything quieter than this
-  bark_threshold: 0.35         # 0-1. Raise to reduce false alarms, lower to catch distant barks
+  highpass: false              # judge loudness only by the sound above highpass_hz: keeps traffic and
+  highpass_hz: 200             # machine rumble from hiding barks. Recordings are not filtered
+  bark_threshold: 0.35         # 0-1, for YAMNet and the basic detector. Raise to reduce false alarms,
+                               # lower to catch distant barks
+  threshold_fmn04: 0.2         # the same for the fmn models: their scores are on another scale
+  threshold_fmn06: 0.2
+  threshold_fmn10: 0.2
   episode_gap: 8               # seconds of quiet that end an episode
   min_episode_barks: 1         # drop episodes with fewer barks (2 filters out single woofs)
   suppress_learned_false_positives: true   # drop sounds that match ones you marked "Not a bark"

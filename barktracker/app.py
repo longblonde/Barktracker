@@ -15,10 +15,13 @@ from .config import Config
 from .detector import BarkDetector, run_source
 from .identify import DogIdentifier, retrain_and_repredict
 from . import backup as backup_mod
+from . import models
 from . import settings as settings_mod
 from .storage import Store
 
 log = logging.getLogger(__name__)
+
+MAX_SECOND_WAITING = 50        # captures from the second model kept waiting for your review
 
 
 class BarkApp:
@@ -41,7 +44,8 @@ class BarkApp:
         tuning.ensure_schema(self.store)
         from .array import ensure_schema as array_schema
         array_schema(self.store)
-        self._tune_clf = None
+        models.ensure_schema(self.store)
+        self.models = models.Pool(cfg)           # for reviewing and comparing, apart from the live detector
         self._tune_lock = threading.Lock()
         self.restart_pending = False
         self.recover()
@@ -67,8 +71,11 @@ class BarkApp:
         self.threads: list[threading.Thread] = []
         self.refine_q: queue.Queue = queue.Queue()
         if start_detector and source is not None:
-            clf = make_classifier(cfg.detection.mode, cfg.detection.model_path)
-            self.detector = BarkDetector(cfg, clf, self.store, self.identifier, self.episode_closed)
+            self.detector = BarkDetector(cfg, self._live_model(), self.store, self.identifier, self.episode_closed)
+            self.detector.on_check = lambda *a: models.add_check(self.store, *a)
+            self.detector.on_second_only = self._second_only
+            self._set_second()
+            threading.Thread(target=self.rescore_captures, name="rescore", daemon=True).start()
             self._spawn(self._detect_loop, "detector")
             if cfg.detection.refine:
                 self._spawn(self._refine_loop, "refine")
@@ -78,6 +85,106 @@ class BarkApp:
             self._spawn(self._backup_loop, "backup")
             self._spawn(self._alert_loop, "alerts")
             self.array.start()
+
+    # ---- which sound model listens ------------------------------------------------------------
+    def model_id(self) -> str:
+        """The model in use (what "auto", or a model that can't run here, comes down to)."""
+        return self.detector.classifier.id if self.detector else \
+            models.resolve(self.cfg.detection.mode, self.cfg.detection.model_path)
+
+    def _live_model(self):
+        """The chosen model; if it can't run (file missing after a restore, say) keep listening anyway."""
+        d = self.cfg.detection
+        try:
+            return make_classifier(d.mode, d.model_path)
+        except Exception as e:  # noqa: BLE001
+            if d.mode in ("auto", "yamnet"):
+                raise
+            log.error("%s can't run (%s); listening with the default model instead", d.mode, e)
+            return make_classifier("auto", d.model_path)
+
+    def _set_second(self) -> None:
+        d, det = self.cfg.detection, self.detector
+        want = d.second_model if d.second_model != det.classifier.id else ""
+        if want == (det.second.id if det.second else ""):
+            return
+        try:
+            det.second = make_classifier(want, d.model_path) if want else None
+        except Exception as e:  # noqa: BLE001 - only a comparison: never in the way of listening
+            log.error("The second model can't run: %s", e)
+            det.second = None
+
+    def _switch_model(self) -> None:
+        """Swap models while listening. The next clip's second pass and the captures follow."""
+        det = self.detector
+        if det is None:
+            return
+        want = models.resolve(self.cfg.detection.mode, self.cfg.detection.model_path)
+        if want != det.classifier.id:
+            det.classifier = make_classifier(want, self.cfg.detection.model_path)
+            log.info("Listening with %s", det.classifier.name)
+            threading.Thread(target=self.rescore_captures, name="rescore", daemon=True).start()
+        self._set_second()
+
+    def clips_to_rescan(self) -> int:
+        return self.store.q1(f"SELECT COUNT(*) n FROM episodes WHERE {self.RESCAN}")["n"]
+
+    # clips with audio, except the ones you built by hand from a capture (your marks stand)
+    RESCAN = ("clip_path IS NOT NULL AND clip_seconds IS NOT NULL AND id NOT IN"
+              " (SELECT episode_id FROM missed WHERE status='added' AND episode_id IS NOT NULL)")
+
+    def rescan_clips(self) -> int:
+        """Count the barks in every saved clip again with the model in use. Labels are kept; a clip in
+        which it finds nothing keeps the marks it had."""
+        ids = [r["id"] for r in self.store.q(f"SELECT id FROM episodes WHERE {self.RESCAN} ORDER BY start_ts DESC")]
+        with self.store.tx() as c:
+            c.execute(f"UPDATE episodes SET refined=0 WHERE {self.RESCAN}")
+        for i in ids:
+            self.refine_q.put((1, i))
+        return len(ids)
+
+    def _second_only(self, seconds: float) -> None:
+        """The second model heard barking that the main one didn't: keep it to review, like a capture.
+        Stops while enough of them are waiting, so an over-eager model can't fill the disk."""
+        n = self.store.q1("SELECT COUNT(*) n FROM missed WHERE source='second' AND status='new'")["n"]
+        if n < MAX_SECOND_WAITING:
+            det = self.detector
+            self.capture_missed(seconds, f"Only {models.MODELS[det.second.id].name} heard a bark here, "
+                                f"{models.MODELS[det.classifier.id].name} didn't.", source="second")
+
+    def rescore_captures(self) -> None:
+        """Give the captures that still have audio scores from the model in use, so the suggestions and
+        the what-if sliders keep making sense after a switch."""
+        try:
+            mid = self.model_id()
+            for r in self.store.q("SELECT id FROM missed WHERE analysis IS NOT NULL AND clip_path IS NOT NULL"):
+                if self.stop.is_set() or self.model_id() != mid:
+                    return
+                self.score_capture(r["id"], [mid])
+        except Exception:  # noqa: BLE001
+            log.exception("Scoring captures with the new model failed")
+
+    def score_capture(self, mid: int, ids: list[str]) -> None:
+        """Add these models' scores to a capture's sounds (once: they're stored)."""
+        from . import features as F
+        from . import tuning
+        from .audio import read_wav
+        with self._tune_lock:
+            r = self.store.q1("SELECT analysis, model, clip_path FROM missed WHERE id=?", (mid,))
+            cands = json.loads(r["analysis"]) if r and r["analysis"] else []
+            need = [m for m in ids if any(tuning.scored_by(c, m, r["model"]) is None for c in cands)]
+            if not need or not r["clip_path"] or not Path(r["clip_path"]).exists():
+                return
+            x, sr = read_wav(r["clip_path"])
+            x = F.resample(x, sr)
+            for m in need:
+                clf, lock = self.models.use(m)
+                with lock:
+                    res = models.score_sounds(clf, x, [int(c["t"] * F.SR) for c in cands])
+                for c, s in zip(cands, res):
+                    c.setdefault("probs", {})[m] = s
+            with self.store.tx() as c:
+                c.execute("UPDATE missed SET analysis=? WHERE id=?", (json.dumps(cands), mid))
 
     def _keep_ordinance(self) -> None:
         """Installs from before the generic default (v0.11) ran on the Burnsville rules without saving
@@ -134,16 +241,17 @@ class BarkApp:
             except queue.Empty:
                 continue
             try:
-                if clf is None:   # its own model instance: TFLite interpreters aren't thread-safe
-                    clf = make_classifier(self.cfg.detection.mode, self.cfg.detection.model_path)
-                info = refine_episode(self.store, eid, clf, self.identifier, self.cfg.detection.bark_threshold)
+                want = self.model_id()
+                if clf is None or clf.id != want:   # its own instance: TFLite interpreters aren't thread-safe
+                    clf = make_classifier(want, self.cfg.detection.model_path)
+                info = refine_episode(self.store, eid, clf, self.identifier, self.cfg.detection.threshold_for(clf.id))
                 log.info("Refined episode %d: %s", eid, info)
             except Exception:  # noqa: BLE001
                 log.exception("Refining episode %d failed", eid)
             self.stop.wait(0.2)   # stay gentle on the Pi while catching up
 
     # ---- "I hear barking" captures ------------------------------------------------------------
-    def capture_missed(self, seconds: float = 30.0, note: str = "") -> int:
+    def capture_missed(self, seconds: float = 30.0, note: str = "", source: str = "you") -> int:
         """Save the last `seconds` of audio for review, then score every sound in it."""
         from . import tuning
         if self.detector is None:
@@ -153,13 +261,13 @@ class BarkApp:
             raise RuntimeError("No audio yet")
         from datetime import datetime
         stamp = datetime.fromtimestamp(cap["start_ts"]).strftime("%Y%m%d_%H%M%S")
-        path = self.cfg.clips_path / "missed" / f"missed_{stamp}.wav"
+        path = self.cfg.clips_path / "missed" / f"missed_{stamp}{'_second' if source == 'second' else ''}.wav"
         tuning.write_wav(path, cap["audio"])
         with self.store.tx() as c:
-            mid = c.execute("INSERT INTO missed(created, start_ts, seconds, clip_path, trace, events, note)"
-                            " VALUES (?,?,?,?,?,?,?)",
+            mid = c.execute("INSERT INTO missed(created, start_ts, seconds, clip_path, trace, events, note, source)"
+                            " VALUES (?,?,?,?,?,?,?,?)",
                             (time.time(), cap["start_ts"], len(cap["audio"]) / 16000, str(path),
-                             json.dumps(cap["trace"]), json.dumps(cap["events"], default=float), note)).lastrowid
+                             json.dumps(cap["trace"]), json.dumps(cap["events"], default=float), note, source)).lastrowid
         threading.Thread(target=self.analyze_missed, args=(mid,), name="analyze-missed", daemon=True).start()
         return mid
 
@@ -173,25 +281,33 @@ class BarkApp:
         try:
             x, sr = read_wav(r["clip_path"])
             x = F.resample(x, sr)
-            with self._tune_lock:          # its own model instance: TFLite isn't thread-safe
-                if self._tune_clf is None:
-                    self._tune_clf = make_classifier(self.cfg.detection.mode, self.cfg.detection.model_path)
-                cands = tuning.analyze(x, json.loads(r["trace"] or "[]"), self._tune_clf, self.identifier,
-                                       json.loads(r["events"] or "[]"))
+            d, model = self.cfg.detection, self.model_id()
+            clf, lock = self.models.use(model)
+            with lock:
+                cands = tuning.analyze(x, json.loads(r["trace"] or "[]"), clf, self.identifier,
+                                       json.loads(r["events"] or "[]"), d.highpass_hz if d.highpass else None)
             with self.store.tx() as c:
-                c.execute("UPDATE missed SET analysis=? WHERE id=?", (json.dumps(cands), mid))
+                c.execute("UPDATE missed SET analysis=?, model=? WHERE id=?", (json.dumps(cands), model, mid))
+            if self.detector and self.detector.second:
+                self.score_capture(mid, [self.detector.second.id])
         except Exception:  # noqa: BLE001
             log.exception("Analysing capture %d failed", mid)
 
     def add_missed(self, mid: int, picks: list[int], dog_id: int | None) -> int:
         """Turn the sounds you marked in a capture into a logged, labelled episode."""
         from . import features as F
+        from . import tuning
         from .audio import read_wav
         from .clips import clip_path_for
         r = self.store.q1("SELECT * FROM missed WHERE id=?", (mid,))
         if not r or not r["analysis"]:
             raise ValueError("That capture isn't ready yet")
+        model = self.model_id()
         cands = json.loads(r["analysis"])
+        if all(tuning.scored_by(c, model, r["model"]) for c in cands):
+            cands = [tuning.scored_by(c, model, r["model"]) for c in cands]
+        else:
+            model = r["model"] or "yamnet"
         # sounds the detector already logged live stay in their own episode
         picks = sorted({int(i) for i in picks if 0 <= int(i) < len(cands) and cands[int(i)].get("live") != "bark"})
         if not picks:
@@ -203,7 +319,7 @@ class BarkApp:
         path.parent.mkdir(parents=True, exist_ok=True)
         Path(r["clip_path"]).replace(path)
         chosen = [cands[i] for i in picks]
-        eid = self.store.create_episode(start + chosen[0]["t"], str(path), start)
+        eid = self.store.create_episode(start + chosen[0]["t"], str(path), start, model)
         ids = []
         for c in chosen:
             on, end = int(c["t"] * F.SR), int(c["end"] * F.SR)
@@ -218,7 +334,8 @@ class BarkApp:
                                   max(c.get("prob") or 0 for c in chosen), len(x) / F.SR)
         # these are your marks: don't let the automatic re-scan replace them
         self.store.set_episode(eid, reviewed=1, refined=1,
-                               note=(r["note"] + " " if r["note"] else "") + "Added from “I hear barking”.")
+                               note=r["note"] if r["source"] == "second" and r["note"]
+                               else (r["note"] + " " if r["note"] else "") + "Added from “I hear barking”.")
         with self.store.tx() as c:
             c.execute("UPDATE missed SET status='added', episode_id=?, marked=?, clip_path=? WHERE id=?",
                       (eid, json.dumps(picks), str(path), mid))
@@ -242,6 +359,7 @@ class BarkApp:
             try:
                 from . import tuning
                 tuning.prune(self.store, self.cfg.clips.retention_days)
+                models.prune_checks(self.store)
                 enforce_retention(self.store, self.cfg.clips_path, self.cfg.clips.retention_days,
                                   self.cfg.clips.max_disk_mb)
             except Exception:  # noqa: BLE001
@@ -316,6 +434,10 @@ class BarkApp:
             if "direction.enabled" in changed and hasattr(self.source, "prefer_native"):
                 self.source.prefer_native = bool(self.cfg.direction.enabled)
                 self.source.switch(self.source.device)      # reopen at the device's own rate
+        if any(k in changed for k in ("detection.mode", "detection.second_model")):
+            self._switch_model()
+        if self.detector and any(k in changed for k in ("detection.highpass", "detection.highpass_hz")):
+            self.detector.restart_floor()
         if "audio.device" in changed and hasattr(self.source, "switch"):
             self.source.switch(self.cfg.audio.device)
         if "audio.gain_db" in changed and hasattr(self.source, "gain"):

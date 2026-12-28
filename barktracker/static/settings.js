@@ -7,7 +7,7 @@ const SETTINGS_SECTIONS = [["mic", "Microphone and detection"], ["storage", "Sto
   ["alerts", "Alerts"], ["theme", "Theme"], ["system", "System"], ["advanced", "Advanced (debug)"]];
 
 async function renderSettings() {
-  const st = await api("/api/settings");
+  const [st] = await Promise.all([api("/api/settings"), loadModels(true)]);
   if (route.name !== "settings") return;
   S.values = st.values;
   const card = (id, title, inner) => `<details class="panel card" id="card-${id}" data-card="${id}">
@@ -43,7 +43,7 @@ function openCard(id) {
 function setSum(id, text) { const el = $(`#sum-${id}`); if (el) el.textContent = text; }
 function sumMic(st) {
   const v = st.values, mode = !v["direction.enabled"] ? "mixed to mono" : v["direction.mode"] === "pair" ? `two microphones, ${v["direction.spacing_cm"]} cm` : `stereo, ${v["direction.spacing_cm"]} cm`;
-  setSum("mic", `${st.info.audio_device ? st.info.audio_device.split(":")[0].split("(")[0].trim() : "no microphone"} · ${mode}`);
+  setSum("mic", `${st.info.audio_device ? st.info.audio_device.split(":")[0].split("(")[0].trim() : "no microphone"} · ${mode} · ${modelName(v["detection.mode"] === "auto" ? MODELS.info?.auto : v["detection.mode"])}`);
 }
 function sumStorage(st) {
   const d = st.disk, gb = (mb) => mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.round(mb)} MB`;
@@ -69,8 +69,9 @@ function drawMic(st) {
       <label class="paironly" ${mode === "pair" ? "" : "hidden"}>Second microphone<select name="direction.device" id="dev2"><option value="">Choose…</option></select></label>
       <label class="check"><input type="checkbox" name="direction.swap" ${v["direction.swap"] ? "checked" : ""}> Mic A is on the other side <span class="help">Tick if sounds from the left land near 180°.</span></label>
     </div>
+    ${modelFields(v)}
     <h3>Detection</h3>
-    <p class="small muted intro">The loudness trigger, the quietest sound checked and the bark confidence are set on <a href="#/tune">Detection and tuning</a>, where you can see what they catch.</p>
+    <p class="small muted intro">The loudness trigger and the quietest sound checked are set on <a href="#/tune">Detection and tuning</a>, where you can see what they catch.</p>
     <div class="grid3">
       ${fieldNum("audio.gain_db", "Microphone boost", v["audio.gain_db"], { unit: "dB", min: -12, max: 30, help: "Webcams adjust their own gain; leave at 0 unless barks look quiet. The AIY Voice HAT has none: start at +18 dB (docs/MICROPHONES.md)." })}
       ${fieldNum("detection.episode_gap", "Quiet time that ends a clip", v["detection.episode_gap"], { unit: "seconds", min: 1, max: 120, step: 0.5 })}
@@ -93,6 +94,7 @@ function drawMic(st) {
     f.querySelector(".paironly").hidden = m !== "pair";
   };
   f.querySelectorAll('[name="chmode"]').forEach((r) => r.onchange = sync);
+  wireModelFields(f);
   $("#aiy").onclick = () => { f.elements["direction.spacing_cm"].value = 7.1; f.querySelector('[name="chmode"][value="stereo"]').checked = true; sync(); toast("Set for the AIY Voice HAT; press Save"); };
   api("/api/audio/devices").then((r) => {
     const names = [...(r.devices || []).map((d) => d.short), ...(r.unlisted || [])], cur = v["direction.device"];
@@ -106,13 +108,18 @@ function drawMic(st) {
       if (inp.name === "chmode" || inp.name === "direction.device" && m !== "pair") continue;
       vals[inp.name] = inp.type === "checkbox" ? inp.checked : inp.value;
     }
-    try { const st2 = await saveApp(vals, m === "mono" ? "Saved: mixing to mono" : "Saved: direction is on; see Detection and tuning"); sumMic({ ...st, values: st2.values }); if (S.media) drawPictures(S.media); }
+    const before = MODELS.info.in_use;
+    try {
+      const st2 = await saveApp(vals, m === "mono" ? "Saved" : "Saved: direction is on; see Detection and tuning");
+      sumMic({ ...st, values: st2.values }); if (S.media) drawPictures(S.media);
+      await offerRescan(before);
+    }
     catch (e) { toast(e.message); }
   };
   $("#resetApp").onclick = async () => {
     if (!confirm("Undo every change made here to microphone, detection, storage and matching settings, and go back to config.yaml?")) return;
     const st2 = await api("/api/settings", { method: "PUT", body: { reset: true } });
-    toast("Restored config.yaml values"); S.values = st2.values; drawMic(st2); drawStorage(st2); if (S.media) drawPictures(S.media);
+    toast("Restored config.yaml values"); S.values = st2.values; const was = MODELS.info.in_use; offerRescan(was).catch(() => {}); drawMic(st2); drawStorage(st2); if (S.media) drawPictures(S.media);
   };
   drawMics(v["audio.device"]);
   clearInterval(S.ambTimer);

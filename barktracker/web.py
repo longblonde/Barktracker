@@ -30,6 +30,7 @@ from . import discover as DS
 from . import sysinfo as SI
 from . import themes as TH
 from . import features as F
+from . import models as MO
 from . import ordinance as O
 from . import settings as S
 from .live import LiveMode
@@ -167,7 +168,7 @@ def create_app(bark: BarkApp) -> FastAPI:
             "has_clip": bool(e["clip_path"]) and Path(e["clip_path"]).exists(),
             "clip_seconds": e["clip_seconds"], "clip_start_ts": e["clip_start_ts"],
             "reviewed": bool(e["reviewed"]), "false_positive": bool(e["false_positive"]),
-            "note": e["note"] or "", "dogs": dogs,
+            "note": e["note"] or "", "dogs": dogs, "model": e.get("model") or "yamnet",
             "live": e["clip_seconds"] is None,
         }
 
@@ -210,7 +211,7 @@ def create_app(bark: BarkApp) -> FastAPI:
                            "classes": bark.identifier.classes if bark.identifier else {},
                            "min_labels": cfg.identify.min_labels_per_dog},
             "settings": {"episode_gap": cfg.detection.episode_gap,
-                         "bark_threshold": cfg.detection.bark_threshold,
+                         "bark_threshold": cfg.detection.threshold_for(bark.model_id()),
                          "retention_days": cfg.clips.retention_days,
                          "timezone": cfg.timezone or "system"},
             "clock": clock_status(),
@@ -510,6 +511,62 @@ def create_app(bark: BarkApp) -> FastAPI:
         img, secs = F.spectrogram_image(x, width=max(100, min(width, 2000)), height=max(32, min(height, 160)))
         return {"width": img.shape[1], "height": img.shape[0], "seconds": secs,
                 "data": base64.b64encode(img[::-1].tobytes()).decode()}   # row 0 = top = high freq
+
+    # ---- sound models: which ones there are, and comparing them ----------------------
+    def pick_models(models: str | None) -> list[str]:
+        """The models to compare: the ones asked for, or the one in use plus the obvious other one."""
+        if models:
+            ids = list(dict.fromkeys(m for m in models.split(",") if m))
+        else:
+            main = bark.model_id()
+            second = cfg.detection.second_model or ("yamnet" if main != "yamnet" else "fmn06")
+            ids = [main] + [m for m in (second,) if m != main and not MO.problem(m, cfg.detection.model_path)]
+        for m in ids:
+            if m not in MO.MODELS:
+                raise HTTPException(400, f"There's no sound model called {m}")
+            why = MO.problem(m, cfg.detection.model_path)
+            if why:
+                raise HTTPException(409, why)
+        if not ids:
+            raise HTTPException(400, "Choose at least one model")
+        return ids
+
+    @app.get("/api/models")
+    def list_models(days: float = 7.0):
+        main, det = bark.model_id(), bark.detector
+        second = det.second.id if det and det.second else None
+        out = []
+        for m in MO.MODELS.values():
+            p = MO.path_for(m.id, cfg.detection.model_path)
+            out.append({"id": m.id, "name": m.name, "note": m.note, "setting": m.setting,
+                        "threshold": cfg.detection.threshold_for(m.id),
+                        "problem": MO.problem(m.id, cfg.detection.model_path),
+                        "size_mb": round(p.stat().st_size / 1e6, 1) if p and p.exists() else None})
+        left = store.q1("SELECT COUNT(*) n FROM episodes WHERE refined=0 AND clip_path IS NOT NULL"
+                        " AND clip_seconds IS NOT NULL")["n"]
+        return {"in_use": main, "chosen": cfg.detection.mode, "second": second, "models": out,
+                "auto": MO.resolve("auto", cfg.detection.model_path),
+                "clips": bark.clips_to_rescan(), "rescanning": left,
+                "ms": det.last_classify_ms if det else None,
+                "tally": MO.tally(store, main, second, days) if second else None}
+
+    @app.post("/api/models/rescan")
+    def rescan_clips():
+        if bark.detector is None or not cfg.detection.refine:
+            raise HTTPException(409, "Clips are only checked again while BarkTracker is listening")
+        return {"clips": bark.rescan_clips()}
+
+    @app.get("/api/episodes/{eid}/compare")
+    def compare_episode(eid: int, models: str | None = None):
+        """Score a saved clip with several models. Nothing in the log changes."""
+        e, ids = get_ep(eid), pick_models(models)
+        if not e["clip_path"] or not Path(e["clip_path"]).exists():
+            raise HTTPException(404, "The audio of this clip is gone, so there's nothing to compare")
+        x, sr = read_wav(e["clip_path"])
+        cs = e["clip_start_ts"] or e["start_ts"]
+        logged = [{"id": b["id"], "offset": b["ts"] - cs, "duration": b["duration"]} for b in store.barks_for(eid)]
+        return {**MO.compare(F.resample(x, sr), bark.models, ids, logged), "in_use": bark.model_id(),
+                "scored_by": e.get("model") or "yamnet"}
 
     @app.patch("/api/episodes/{eid}")
     def patch_episode(eid: int, body: EpisodePatch):
@@ -1137,11 +1194,24 @@ def create_app(bark: BarkApp) -> FastAPI:
         r = get_missed(mid)
         s = what_if(trigger_db, min_level, threshold)
         out = T.row_view(r, s)
+        out["thresholds"] = {m: cfg.detection.threshold_for(m) for m in MO.MODELS}
         out["trace"] = json.loads(r["trace"] or "[]")
         out["settings"], out["current"] = s, T.current_settings(cfg)
         nxt = store.q1("SELECT id FROM missed WHERE status='new' AND id!=? ORDER BY created DESC LIMIT 1", (mid,))
         out["next_new"] = nxt["id"] if nxt else None
         return out
+
+    @app.post("/api/missed/{mid}/compare")
+    def compare_missed(mid: int, body: dict = Body(default={})):
+        """Have other models score a capture's sounds too; the scores are kept with the capture."""
+        r = get_missed(mid)
+        ids = pick_models(",".join(str(m) for m in body.get("models") or []))
+        if not r["analysis"]:
+            raise HTTPException(409, "That capture isn't ready yet")
+        if not r["clip_path"] or not Path(r["clip_path"]).exists():
+            raise HTTPException(404, "The audio of this capture is gone, so there's nothing to compare")
+        bark.score_capture(mid, ids)
+        return missed_detail(mid)
 
     @app.get("/api/missed/{mid}/audio")
     def missed_audio(mid: int):

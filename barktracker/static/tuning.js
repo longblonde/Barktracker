@@ -31,7 +31,8 @@ function tuneEventFacts(e) {
   const bits = [];
   if (e.peak != null) bits.push(`${Math.round(e.peak)} dBFS`);
   if (e.rise != null) bits.push(`${e.rise >= 0 ? "+" : ""}${e.rise.toFixed(1)} dB over background`);
-  if (e.prob != null) bits.push(`${Math.round(e.prob * 100)}% bark`);
+  if (e.prob != null) bits.push(`${e.model ? `${modelName(e.model)} ` : ""}${Math.round(e.prob * 100)}% bark`);
+  if (e.prob2 != null) bits.push(`${modelName(e.model2)} ${Math.round(e.prob2 * 100)}% (${e.ok2 ? "a bark" : "not a bark"} to it)`);
   if (e.other && (e.other_score || 0) >= 0.3) bits.push(`sounds like ${e.other.split(",")[0].toLowerCase()} ${Math.round(e.other_score * 100)}%`);
   return bits.join(" · ");
 }
@@ -49,7 +50,7 @@ function whatIfHtml(cur) {
   return `
     ${row("trigger_db", "Loudness trigger", s.trigger_db, 3, 30, 0.5, (v) => `${(+v).toFixed(1)} dB`, "How far over the background a sound must rise to be checked.")}
     ${row("min_level", "Ignore sounds quieter than", s.min_level, -90, -20, 1, (v) => `${Math.round(v)} dBFS`, "Nothing below this is checked at all.")}
-    ${row("threshold", "Bark confidence needed", s.threshold, 0.05, 0.95, 0.05, (v) => `${Math.round(v * 100)}%`, "How sure the sound model must be.")}
+    ${row("threshold", `Bark confidence needed${cur.model ? ` (${esc(modelName(cur.model))})` : ""}`, s.threshold, 0.05, 0.95, 0.05, (v) => `${Math.round(v * 100)}%`, "How sure the sound model must be.")}
     <div class="row wi-actions">
       <button type="button" class="btn primary" id="wiApply" ${changed ? "" : "disabled"}>Use these settings</button>
       <button type="button" class="btn" id="wiReset" ${changed ? "" : "disabled"}>Back to saved</button>
@@ -75,7 +76,7 @@ function wireWhatIf(root, cur, onChange) {
     const s = tuneSettings(cur);
     try {
       await api("/api/settings", { method: "PUT", body: { values: {
-        "detection.trigger_db": s.trigger_db, "detection.min_level_dbfs": s.min_level, "detection.bark_threshold": s.threshold } } });
+        "detection.trigger_db": s.trigger_db, "detection.min_level_dbfs": s.min_level, [thresholdKey(cur.model)]: s.threshold } } });
       Object.assign(cur, { trigger_db: s.trigger_db, min_level: s.min_level, threshold: s.threshold });
       S.whatIf = null;
       toast("Detection settings saved; they apply right away");
@@ -92,7 +93,7 @@ function wireWhatIf(root, cur, onChange) {
 const POLAR = { RISE_FULL: 36, SEGS: 12, MARKS: 12 };
 
 async function renderTune() {
-  const [sug, pool, st] = await Promise.all([api("/api/tuning/suggest"), api("/api/missed"), api("/api/settings"), loadDogs()]);
+  const [sug, pool, st] = await Promise.all([api("/api/tuning/suggest"), api("/api/missed"), api("/api/settings"), loadDogs(), loadModels(true)]);
   if (route.name !== "tune") return;
   const v = st.values, dirOn = !!v["direction.enabled"], pair = v["direction.mode"] === "pair";
   const cur = { ...sug.current };
@@ -100,7 +101,7 @@ async function renderTune() {
     <section class="tune-head">
       <div><h1>Detection and tuning</h1>
         <p class="sub">What the Pi hears right now, and why each sound was or wasn't counted. A sound has to pass three checks: loud enough over the background, bark-like to the sound model, and not like a clip you marked “Not a bark”.</p>
-        <p class="small muted">Microphone: <strong>${esc(st.info.audio_device || "none")}</strong>, ${dirOn ? (pair ? "two microphones (direction on)" : "stereo (direction on)") : "mixed to mono"}. <a href="#/settings/mic">Change</a></p></div>
+        <p class="small muted">Microphone: <strong>${esc(st.info.audio_device || "none")}</strong>, ${dirOn ? (pair ? "two microphones (direction on)" : "stereo (direction on)") : "mixed to mono"}. Sound model: <strong>${esc(modelName(MODELS.info.in_use))}</strong>${MODELS.info.second ? `, ${esc(modelName(MODELS.info.second))} listening along` : ""}.${v["detection.highpass"] ? ` Loudness counts sound above ${Math.round(v["detection.highpass_hz"])} Hz.` : ""} <a href="#/settings/mic">Change</a></p></div>
       <div class="hear">
         <button class="btn primary big" id="hearNow">I hear barking</button>
         <label class="small muted">Save the last <select id="hearSecs"><option>15</option><option selected>30</option><option>60</option></select> seconds</label>
@@ -138,9 +139,10 @@ async function renderTune() {
         <p class="small" id="wiSummary"></p></div>
       <div class="panel" id="sugPanel">${suggestHtml(sug)}</div>
     </section>
+    ${tallyHtml(MODELS.info)}
     <section>
       <div class="row spread"><h2>Captures to review <span class="count">${pool.counts.new || 0}</span></h2></div>
-      <p class="small muted sec-sub">Saved when you pressed “I hear barking”. Open one, mark the barks the Pi missed, and add them to the log under the right dog. Each one you review sharpens the suggestions.</p>
+      <p class="small muted sec-sub">Saved when you pressed “I hear barking”${MODELS.info.second ? `, or when only ${esc(modelName(MODELS.info.second))} heard a bark` : ""}. Open one, mark the barks the Pi missed, and add them to the log under the right dog. Each one you review sharpens the suggestions.</p>
       ${poolList(pool.items)}
     </section>`;
 
@@ -197,7 +199,7 @@ async function renderTune() {
         drawArrStatus(dir.status);
       }
       if (!f.listening) { $("#tuneStatus").textContent = "Not listening: started without a microphone"; S.tuneTimer = setTimeout(poll, 3000); return; }
-      live.settings = f.settings; Object.assign(cur, { trigger_db: f.settings.trigger_db, min_level: f.settings.min_level, threshold: f.settings.threshold });
+      live.settings = f.settings; Object.assign(cur, { trigger_db: f.settings.trigger_db, min_level: f.settings.min_level, threshold: f.settings.threshold, model: f.settings.model });
       const raw = atob(f.cols || ""), n = f.levels.length;
       if (n) {
         const k = Math.min(n, N);
@@ -518,7 +520,7 @@ async function renderCapture() {
   const id = Number(route.arg);
   const qs = S.whatIf ? `?${new URLSearchParams(Object.entries(S.whatIf).map(([k, v]) => [k, String(v)]))}` : "";
   let m;
-  try { [m] = await Promise.all([api(`/api/missed/${id}${qs}`), loadDogs()]); }
+  try { [m] = await Promise.all([api(`/api/missed/${id}${qs}`), loadDogs(), loadModels()]); }
   catch (e) { view.innerHTML = `<div class="notice err">${esc(e.message)}</div>`; return; }
   if (route.name !== "capture") return;
   if (!m.analyzed && m.status === "new") {
@@ -527,6 +529,13 @@ async function renderCapture() {
     return;
   }
   const cur = { ...m.current };
+  // whose scores decide the "Result" column: the model in use, unless you pick another one here
+  const judgeBy = (mid) => {
+    Object.assign(cur, { model: mid, threshold: m.thresholds[mid] });
+    (m.candidates || []).forEach((c) => { const s = c.scores?.[mid]; if (s) Object.assign(c, s); });
+  };
+  const scored = () => (MODELS.list || []).map((x) => x.id).filter((x) => (m.candidates || []).length && m.candidates.every((c) => c.scores?.[x]));
+  if (scored().length && !scored().includes(cur.model)) judgeBy(m.model);
   const sel = new Set((m.candidates || []).filter((c) => c.marked).map((c) => c.i));
   // faint flickers (barely over the background, and nothing like a bark) are tucked away
   const faint = (c) => !c.marked && c.live !== "bark" && (c.rise ?? 0) < 4 && (c.prob ?? 0) < 0.15;
@@ -538,8 +547,8 @@ async function renderCapture() {
       <div class="row spread" style="margin-bottom:14px"><a href="#/tune" class="small">Detection and tuning</a>
         ${m.next_new ? `<a class="btn" href="#/tune/capture/${m.next_new}">Next capture to review</a>` : ""}</div>
       <h1>Heard at ${fmtTimeS(m.start_ts + len)}</h1>
-      <p class="sub">${Math.round(len)} seconds saved by “I hear barking” on ${fmtDay(m.start_ts)}.
-        ${m.status === "added" ? `Added to the log: <a href="#/clips/${m.episode_id}">open the clip</a>.` : m.status === "dismissed" ? "You marked this as no barking; the audio was deleted, and its measurements still help the suggestions." : "Select the barks the Pi missed, then add them under the right dog."}</p>
+      <p class="sub">${Math.round(len)} seconds saved ${m.source === "second" ? "by the comparison" : "by “I hear barking”"} on ${fmtDay(m.start_ts)}.
+        ${m.status === "added" ? `Added to the log: <a href="#/clips/${m.episode_id}">open the clip</a>.` : m.status === "dismissed" ? "You marked this as no barking; the audio was deleted, and its measurements still help the suggestions." : "Select the barks the Pi missed, then add them under the right dog."}${m.source === "second" && m.note ? ` ${esc(m.note)}` : ""}</p>
       ${m.has_audio ? `
       <div class="spec-wrap" id="spec"><canvas id="specCanvas" width="900" height="80"></canvas><div class="spec-marks" id="cands"></div><div class="playhead" id="ph" style="left:0"></div></div>
       <canvas class="tl-level miss-level" id="missLevel"></canvas>
@@ -549,6 +558,7 @@ async function renderCapture() {
     ${editable ? `<section class="panel labeler" id="addPanel"></section>` : ""}
     <section class="panel">
       <div class="row spread"><h2>Every sound in the capture</h2><span class="small muted" id="candSum"></span></div>
+      <div class="row mpick" id="capModels"></div>
       <div class="tablewrap"><table class="cand-table" id="candTable"></table></div>
       <button type="button" class="linkish small" id="faintBtn" hidden></button>
     </section>
@@ -572,8 +582,26 @@ async function renderCapture() {
     });
   }
 
+  function drawModels() {
+    const el = $("#capModels"), have = scored();
+    if (!el || !(m.candidates || []).length) return;
+    const more = (MODELS.list || []).filter((x) => !have.includes(x.id) && !x.problem);
+    el.innerHTML = `<span class="small muted">Judge with</span><span class="seg" role="radiogroup" aria-label="Model whose scores decide">${have.map((x) => `<button type="button" role="radio" data-judge="${x}" aria-checked="${x === cur.model}">${esc(modelName(x))}</button>`).join("")}</span>
+      ${m.has_audio && more.length ? `<span class="small muted">Compare with</span>${more.map((x) => `<button type="button" class="chip mchip" data-more="${x.id}" title="${esc(x.note)}">+ ${esc(x.name)}</button>`).join("")}` : ""}`;
+    const wi = $("#whatIf");
+    el.querySelectorAll("[data-judge]").forEach((b) => b.onclick = () => { S.whatIf = null; judgeBy(b.dataset.judge); wi.innerHTML = whatIfHtml(cur); wireWhatIf(wi, cur, draw); drawModels(); draw(); });
+    el.querySelectorAll("[data-more]").forEach((b) => b.onclick = async () => {
+      b.disabled = true; b.textContent = "Scoring…";
+      try {
+        const r = await api(`/api/missed/${id}/compare`, { method: "POST", body: { models: [b.dataset.more] } });
+        r.candidates.forEach((c, i) => { m.candidates[i].scores = c.scores; });
+        drawModels(); draw();
+      } catch (e) { toast(e.message); drawModels(); }
+    });
+  }
   function draw() {
-    const s = tuneSettings(cur), cands = m.candidates || [];
+    const s = tuneSettings(cur), cands = m.candidates || [], have = scored();
+    const line_ = (x) => x === cur.model ? s.threshold : m.thresholds[x];
     const marks = $("#cands");
     if (marks) {
       marks.innerHTML = cands.filter((c) => showFaint || !faint(c)).map((c) => {
@@ -615,17 +643,17 @@ async function renderCapture() {
     const cnt = {}; cands.forEach((c) => { const k = c.live === "bark" ? "logged" : tuneVerdict(c, s).kind; cnt[k] = (cnt[k] || 0) + 1; });
     $("#candSum").textContent = [cnt.logged && `${cnt.logged} logged live`, cnt.bark && `${cnt.bark} would count`, cnt.quiet && `${cnt.quiet} too quiet`,
       cnt.not_bark && `${cnt.not_bark} not bark-like`, cnt.filtered && `${cnt.filtered} filtered`].filter(Boolean).join(" · ");
-    tb.innerHTML = `<thead><tr>${editable ? "<th>Barking</th>" : ""}<th>At</th><th>Level</th><th>Over background</th><th>Bark score</th><th>Sounds most like</th><th>Result</th></tr></thead>
+    tb.innerHTML = `<thead><tr>${editable ? "<th>Barking</th>" : ""}<th>At</th><th>Level</th><th>Over background</th>${have.map((x) => `<th>${esc(modelName(x))}<br><span class="muted">needs ${pct(line_(x))}</span></th>`).join("") || "<th>Bark score</th>"}<th>Sounds most like</th><th>Result</th></tr></thead>
       <tbody>${shown.map((c) => {
         const v = tuneVerdict(c, s), logged = c.live === "bark";
         return `<tr class="${sel.has(c.i) ? "sel" : ""}">
           ${editable ? `<td>${logged ? `<span class="small muted">logged</span>` : `<input type="checkbox" data-pick="${c.i}" ${sel.has(c.i) ? "checked" : ""} aria-label="Barking at ${c.t.toFixed(1)} s">`}</td>` : ""}
           <td><button type="button" class="linkish" data-play="${c.i}">${c.t.toFixed(1)} s</button></td>
           <td class="num">${Math.round(c.peak)} dBFS</td><td class="num">${c.rise >= 0 ? "+" : ""}${c.rise.toFixed(1)} dB</td>
-          <td class="num">${c.prob != null ? `${Math.round(c.prob * 100)}%` : "–"}</td>
+          ${have.map((x) => scoreCell(c.scores[x], line_(x))).join("") || `<td class="num">–</td>`}
           <td>${c.other && (c.other_score || 0) >= 0.2 ? `${esc(c.other.split(",")[0])} ${Math.round(c.other_score * 100)}%` : "–"}</td>
           <td><span class="kind-pill" style="--c:${TUNE.KINDS[v.kind].color}">${logged ? "Logged live" : TUNE.KINDS[v.kind].label.split(" (")[0]}</span> <span class="small muted">${logged ? "" : esc(v.why)}</span></td></tr>`;
-      }).join("") || `<tr><td colspan="7" class="muted">No sounds rose above the background in this capture.</td></tr>`}</tbody>`;
+      }).join("") || `<tr><td colspan="${6 + Math.max(1, have.length)}" class="muted">No sounds rose above the background in this capture.</td></tr>`}</tbody>`;
     tb.querySelectorAll("[data-pick]").forEach((cb) => cb.onchange = () => { const i = Number(cb.dataset.pick); cb.checked ? sel.add(i) : sel.delete(i); draw(); });
     tb.querySelectorAll("[data-play]").forEach((b) => b.onclick = () => { const c = cands[Number(b.dataset.play)]; if (aud) { aud.currentTime = Math.max(0, c.t - 0.25); stopAt = c.end + 0.35; aud.play(); } });
     drawAdd();
@@ -660,7 +688,7 @@ async function renderCapture() {
   }
 
   wireWhatIf($("#whatIf"), cur, draw);
-  draw();
+  drawModels(); draw();
   const onR = () => { if (route.name === "capture") draw(); };
   window.addEventListener("resize", onR); LOOPS.add(() => window.removeEventListener("resize", onR));
 }

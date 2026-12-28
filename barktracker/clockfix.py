@@ -26,6 +26,7 @@ TABLES = {
     "barks": ("id", ("ts",)),
     "bark_dirs": ("rowid", ("ts",)),
     "missed": ("id", ("created", "start_ts")),
+    "model_checks": ("id", ("ts",)),
 }
 
 

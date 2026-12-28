@@ -4,5 +4,6 @@ __pycache__/
 .pytest_cache/
 data/
 models/*.tflite
+models/*.onnx
 config.yaml
 *.egg-info/
