@@ -256,10 +256,10 @@ async function clipDetail(box, id, row) {
       <h3>${sel.size ? (sel.size === 1 ? t("Who made the 1 selected bark?") : t("Who made the {n} selected barks?", { n: sel.size })) : t("Who's barking in this clip?")}</h3>
       ${snd && !sel.size ? `<p class="small muted" style="margin:0">${t("Sounds {sound} (around {hz}), like {word}.", { sound: SIZE_SOUND[snd.sounds_like], hz: fmtHz(snd.pitch_hz), word: SIZE_WORD[snd.sounds_like] })}${suggest.size ? ` ${t("Suggested: {dogs}.", { dogs: [...suggest].map((i) => esc(S.dogs[i].name)).join(` ${t("or")} `) })}` : ""}</p>` : ""}
       <div class="row">
-        ${dogs.map((d) => `<button class="chip ${suggest.has(d.id) ? "suggest" : ""}" data-label="${d.id}" style="--c:${d.color}" aria-pressed="${current === d.id}"><i></i>${esc(d.name)}${suggest.has(d.id) ? ` <span class="sugg">${t("suggested")}</span>` : ""}</button>`).join("")}
+        ${dogs.map((d) => `<button class="chip ${suggest.has(d.id) ? "suggest" : ""}" data-label="${d.id}" style="--c:${d.color}" aria-pressed="${current === d.id}" title="${esc(t("Counts as barking by {name} that you confirmed (also in reports limited to confirmed barks) and teaches the Pi this dog's voice.", { name: d.name }))}"><i></i>${esc(d.name)}${suggest.has(d.id) ? ` <span class="sugg">${t("suggested")}</span>` : ""}</button>`).join("")}
         <button class="chip" data-label="-1" style="--c:${UNKNOWN}" aria-pressed="${current === -1}" title="${t("It's a bark, but you can't tell whose. Not credited to any dog, and the Pi doesn't learn from it.")}"><i></i>${t("Unknown dog")}</button>
-        <button class="chip" data-label="0" style="--c:var(--danger)" aria-pressed="${current === 0}"><i></i>${t("Not a bark")}</button>
-        <button class="btn" data-label="clear">${t("Clear labels")}</button>
+        <button class="chip" data-label="0" style="--c:var(--danger)" aria-pressed="${current === 0}" title="${esc(t("Leaves the clip out of stats and reports, and similar sounds are ignored from now on and no longer logged."))}"><i></i>${t("Not a bark")}</button>
+        <button class="btn" data-label="clear" title="${esc(t("The barks count as automatically recognized again, “Not a bark” is lifted, and the Pi relearns without these examples."))}">${t("Clear labels")}</button>
         ${sel.size ? `<button class="btn" data-label="whole">${t("Whole clip instead")}</button>` : ""}
       </div>
       ${dogs.length ? "" : `<p class="small muted" style="margin:0"><a href="#/dogs">${t("Add your dogs")}</a> ${t("first, then label clips here to teach the Pi who's who.")}</p>`}`;
