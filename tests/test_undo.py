@@ -104,3 +104,23 @@ def test_add_missed_bark_in_clip(tmp_path):
     assert c.post(f"/api/episodes/{eid}/barks", json={"offset": 99}).status_code == 400
     assert c.post(f"/api/episodes/{eid}/barks", json={}).status_code == 400
     app.shutdown()
+
+
+def test_not_bark_needs_its_own_confidence():
+    import numpy as np
+    from barktracker.identify import DogIdentifier
+    rng = np.random.default_rng(0)
+    A, B = rng.normal(0, 1, (6, 4)), rng.normal(0, 1, (6, 4)) + 1.5          # overlapping classes: mixed votes
+    X, y = np.vstack([A, B]), np.array([1] * 6 + [0] * 6)
+    q = B[:1] * 0.5 + A[:1] * 0.5
+    easy = DogIdentifier(7, 3, 0.3)
+    easy.fit(X, y)
+    dog, conf = easy.predict(q)[0]
+    strict = DogIdentifier(7, 3, 0.3, 0.99)                                   # not-a-bark only when nearly certain
+    strict.fit(X, y)
+    d2, _ = strict.predict(q)[0]
+    if dog == 0:
+        assert d2 is None
+    else:
+        assert d2 == dog                                                      # dogs are judged by min_conf alone
+    assert DogIdentifier(7, 3, 0.55).min_conf_nb == 0.55                      # default: as before

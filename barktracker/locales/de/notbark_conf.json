@@ -1,0 +1,4 @@
+{
+ "How sure “Not a bark” must be": "Wie sicher „Kein Bellen“ sein muss",
+ "Sounds that look like your “Not a bark” examples are only set to it automatically above this. Higher keeps more doubtful sounds as barking.": "Geräusche, die deinen Beispielen für „Kein Bellen“ ähneln, werden erst ab diesem Wert automatisch so eingestuft. Höher lässt mehr zweifelhafte Geräusche als Bellen stehen."
+}

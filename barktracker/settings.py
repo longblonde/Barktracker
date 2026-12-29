@@ -50,6 +50,7 @@ SPECS = {s.key: s for s in [
     Spec("clips.retention_days", "int", 0, 3650),
     Spec("clips.max_disk_mb", "int", 0, 2_000_000),
     Spec("identify.min_confidence", "float", 0.3, 0.95),
+    Spec("identify.min_confidence_not_bark", "float", 0.3, 0.95),
     Spec("identify.min_labels_per_dog", "int", 1, 100),
     Spec("identify.use_direction", "bool"),
     Spec("audio.device", "device"),

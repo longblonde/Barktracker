@@ -53,7 +53,7 @@ class BarkApp:
         from . import clockfix
         clockfix.mark_boot(self.store)           # where this boot's records begin, for a clock fix
         ic = cfg.identify
-        self.identifier = DogIdentifier(ic.k, ic.min_labels_per_dog, ic.min_confidence) if ic.enabled else None
+        self.identifier = DogIdentifier(ic.k, ic.min_labels_per_dog, ic.min_confidence, ic.min_confidence_not_bark) if ic.enabled else None
         if self.identifier:
             retrain_and_repredict(self.store, self.identifier, self._use_direction())
         self.source = source
@@ -445,6 +445,7 @@ class BarkApp:
             self.source.gain = 10 ** (self.cfg.audio.gain_db / 20)
         if any(k.startswith("identify.") for k in changed) and self.identifier:
             self.identifier.min_conf = self.cfg.identify.min_confidence
+            self.identifier.min_conf_nb = self.cfg.identify.min_confidence_not_bark
             self.identifier.min_labels = self.cfg.identify.min_labels_per_dog
             threading.Thread(target=self.retrain, daemon=True).start()
         if any(k in changed for k in ("clips.retention_days", "clips.max_disk_mb")):

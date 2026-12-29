@@ -76,7 +76,7 @@ The pages, in menu order:
 - **Tuning.** See [Detection and tuning](#detection-and-tuning).
 - **Settings.** See [Settings](#settings).
 
-**False alarms.** Mark a sound "Not a bark" and it drops out of the stats; after a few examples, similar sounds are filtered out before they're logged. Deleting just the audio of those clips frees disk space and keeps what was learned.
+**False alarms.** Mark a sound "Not a bark" and it drops out of the stats; after a few examples, similar sounds are filtered out before they're logged. How sure the match must be before a sound is set to "Not a bark" by itself has its own slider (Settings → Telling dogs apart, "How sure “Not a bark” must be"; default as for dogs, 55%). Deleting just the audio of those clips frees disk space and keeps what was learned.
 
 **How barking time is counted.** A clip runs from the start of its first bark to the end of its last, so the short pauses between barks count; a pause longer than "Quiet time that ends a clip" (Settings → Microphone and detection) ends it, and that silence isn't counted. Pre- and post-roll audio is not counted. "Last two weeks" adds up the clips that started each day.
 

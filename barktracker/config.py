@@ -60,6 +60,7 @@ class IdentifyConfig:
     k: int = 7
     min_labels_per_dog: int = 3
     min_confidence: float = 0.55
+    min_confidence_not_bark: float = 0.55   # how sure a match must be before a sound is set to "Not a bark" by itself
     use_direction: bool = True           # also weigh where a bark came from (when direction is on)
 
 

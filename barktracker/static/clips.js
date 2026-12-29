@@ -154,6 +154,21 @@ async function renderClips() {
   }
 }
 
+// Labelling retrains the Pi, which re-guesses the dogs of every other clip: bring the rows on screen up to date
+async function refreshListRows() {
+  const c = clipFeed, list = $("#clipList");
+  if (!c || !list) return;
+  const gen = c.gen;
+  try {
+    const r = await api(`/api/episodes?${c.qs}&limit=${Math.min(Math.max(c.loaded, 1), 300)}&offset=0`);
+    if (c.gen !== gen || !list.isConnected) return;
+    for (const e of r.items) {
+      const old = list.querySelector(`.ep[data-id="${e.id}"]`);
+      if (old && old.getAttribute("aria-expanded") !== "true") old.replaceWith(h(clipRow(e)));
+    }
+  } catch (_) { /* the list is only a convenience; the next visit loads it fresh */ }
+}
+
 function drawClipMore() {
   const el = $("#clipMore"); if (!el || !clipFeed) return;
   const c = clipFeed;
@@ -282,7 +297,7 @@ async function clipDetail(box, id, row) {
         try {
           const res = await api(`/api/episodes/${id}/barks`, { method: "POST", body: { offset: ((ev.clientX - r.left) / r.width) * clipLen } });
           recordLabelStep(res.undo, id, t("{what}, clip at {time}", { what: t("Missed bark added"), time: fmtTime(ep.start_ts) }));
-          Object.assign(ep, res.episode); sel.clear(); sel.add(res.bark_id); drawMarks(); drawLabeler(); refreshRow();
+          Object.assign(ep, res.episode); sel.clear(); sel.add(res.bark_id); drawMarks(); drawLabeler(); refreshRow(); refreshListRows();
           toast(t("Bark added as “Unknown dog”. Choose who it was below."));
         } catch (e) { toast(e.message); }
         return;
@@ -341,7 +356,7 @@ async function clipDetail(box, id, row) {
         Object.assign(ep, await api(`/api/episodes/${id}?all_kinds=true`)); sel.clear(); drawMarks(); drawLabeler();
         const info = res.identifier || {};
         toast(info.trained ? t("{who}. Retrained on {n} labelled barks.", { who, n: Object.values(info.counts).reduce((a, c) => a + c, 0) }) : `${who}.`);
-        refreshRow();
+        refreshRow(); refreshListRows();
       } catch (e) { toast(e.message); }
     }));
   }
