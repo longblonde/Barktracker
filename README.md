@@ -124,6 +124,11 @@ The **Local rules** panel at the top of the Report page holds the rule your repo
 | Intermittent | 30 min within 3 hours | barking on and off that adds up within a window, as many cities word it |
 | Frequent day | 30 min | barking in one day |
 | Habitual pattern | 3 days within 7 | days that meet any other rule |
+| Time window | 1 min, 13 to 15 h, every day | barking inside fixed hours, such as a midday rest; a window like 22 to 6 runs past midnight; "for the first N days of the week" (6 = Monday to Saturday) |
+| Sundays and holidays | 1 min | barking on a Sunday or a public holiday in Lower Saxony (worked out from Easter, nothing to download), all day |
+| Disturbed night | 1 min | barking in total during one night's quiet hours; a night belongs to the evening it starts |
+
+The report also splits each day's barking into **daytime** and **quiet hours** (the quiet hours you set), with a total row, and lists the **nights** with barking, the ones that met a "Disturbed night" rule, and the same per week.
 
 Check the current code before filing; ordinances change. To add a preset for your city, add an entry to `PRESETS` in `barktracker/ordinance.py` (pull requests welcome).
 

@@ -85,8 +85,8 @@ async function renderReport() {
 
 // ---- local rules editor ------------------------------------------------------------------
 // English keys; shown through t()
-const PARAM_UNITS = { minutes: "min", window_hours: "hours", days: "days", window_days: "days" };
-const PARAM_NAMES = { minutes: "At least", window_hours: "within", days: "At least", window_days: "within" };
+const PARAM_UNITS = { minutes: "min", window_hours: "hours", days: "days", window_days: "days", from_hour: "o'clock", to_hour: "o'clock", week_days: "days of the week" };
+const PARAM_NAMES = { minutes: "At least", window_hours: "within", days: "At least", window_days: "within", from_hour: "from", to_hour: "to", week_days: "for the first" };
 
 // the help line of a rule row: what it flags, plus the quiet hours or the longest break where they matter
 function ruleHelp(rt, x, th) {
@@ -259,6 +259,8 @@ function reportDoc(rep) {
   const activeDays = rep.days.filter((d) => d.incidents);
   const generated = new Date(rep.generated_ts * 1000).toLocaleString(LOCALE, { dateStyle: "long", timeStyle: "short", ...timeOpts() });
   const clockOk = S.status?.clock?.ntp_synced;
+  const nights = sm.nights || { with_barking: 0, list: [], weeks: [], disturbed: null };
+  const th = o.thresholds;
   return `
   <article class="doc">
     <header class="doc-head">
@@ -291,8 +293,20 @@ function reportDoc(rep) {
 
     ${activeDays.length ? `<section class="doc-sec">
       <h2>${t("Daily totals")}</h2>
-      <table><thead><tr><th>${t("Date")}</th><th class="num">${t("Incidents")}</th><th class="num">${t("Total time")}</th>${sub.kind !== "all" ? `<th class="num">${t("Barks")}</th>` : ""}<th class="num">${t("Quiet hours")}</th><th>${t("Criteria met")}</th></tr></thead>
-      <tbody>${activeDays.map((d) => `<tr><td class="nw">${longDate(d.date)}</td><td class="num">${d.incidents}</td><td class="num">${fmtClock(d.seconds)}</td>${sub.kind !== "all" ? `<td class="num">${d.barks}</td>` : ""}<td class="num">${d.quiet_seconds ? fmtClock(d.quiet_seconds) : "–"}</td><td>${esc(flagTxt([...new Set([...d.flags, ...rep.incidents.filter((i) => i.date === d.date).flatMap((i) => i.flags)])]))}</td></tr>`).join("")}</tbody></table>
+      <table><thead><tr><th>${t("Date")}</th><th class="num">${t("Incidents")}</th><th class="num">${t("Total time")}</th>${sub.kind !== "all" ? `<th class="num">${t("Barks")}</th>` : ""}<th class="num">${t("Daytime")}</th><th class="num">${t("Quiet hours")}</th><th>${t("Criteria met")}</th></tr></thead>
+      <tbody>${activeDays.map((d) => `<tr><td class="nw">${longDate(d.date)}</td><td class="num">${d.incidents}</td><td class="num">${fmtClock(d.seconds)}</td>${sub.kind !== "all" ? `<td class="num">${d.barks}</td>` : ""}<td class="num">${d.day_seconds ? fmtClock(d.day_seconds) : "–"}</td><td class="num">${d.quiet_seconds ? fmtClock(d.quiet_seconds) : "–"}</td><td>${esc(flagTxt([...new Set([...d.flags, ...rep.incidents.filter((i) => i.date === d.date).flatMap((i) => i.flags)])]))}</td></tr>`).join("")}</tbody>
+      <tfoot><tr><th>${t("Total")}</th><th class="num">${activeDays.reduce((a, d) => a + d.incidents, 0)}</th><th class="num">${fmtClock(activeDays.reduce((a, d) => a + d.seconds, 0))}</th>${sub.kind !== "all" ? `<th class="num">${activeDays.reduce((a, d) => a + d.barks, 0)}</th>` : ""}<th class="num">${fmtClock(activeDays.reduce((a, d) => a + d.day_seconds, 0))}</th><th class="num">${fmtClock(activeDays.reduce((a, d) => a + d.quiet_seconds, 0))}</th><th></th></tr></tfoot></table>
+      <p class="small muted">${t("Daytime is barking outside the quiet hours; quiet hours are {start} to {end}. Total time is the two added together.", { start: clock12(th.quiet_start), end: clock12(th.quiet_end) })}</p>
+    </section>` : ""}
+
+    ${nights.with_barking ? `<section class="doc-sec">
+      <h2>${t("Nights")}</h2>
+      <p>${nights.disturbed == null ? t("Barking was recorded in {n} nights during the quiet hours.", { n: nights.with_barking })
+        : t("Barking was recorded in {n} nights during the quiet hours, {m} of them met a “Disturbed night” rule.", { n: nights.with_barking, m: nights.disturbed })} <span class="muted">${t("A night belongs to the evening it starts.")}</span></p>
+      <table><thead><tr><th>${t("Night starting")}</th><th class="num">${t("Barking during the night")}</th>${nights.disturbed == null ? "" : `<th>${t("Disturbed")}</th>`}</tr></thead>
+      <tbody>${nights.list.map((n) => `<tr><td class="nw">${longDate(n.date)}</td><td class="num">${fmtClock(n.seconds)}</td>${nights.disturbed == null ? "" : `<td>${n.disturbed ? t("yes") : "–"}</td>`}</tr>`).join("")}</tbody></table>
+      ${nights.weeks.length > 1 ? `<table><thead><tr><th>${t("Week starting")}</th><th class="num">${t("Nights with barking")}</th>${nights.disturbed == null ? "" : `<th class="num">${t("Disturbed nights")}</th>`}<th class="num">${t("Barking during the night")}</th></tr></thead>
+      <tbody>${nights.weeks.map((w) => `<tr><td class="nw">${longDate(w.week_start)}</td><td class="num">${w.nights}</td>${nights.disturbed == null ? "" : `<td class="num">${w.disturbed}</td>`}<td class="num">${fmtClock(w.seconds)}</td></tr>`).join("")}</tbody></table>` : ""}
     </section>` : ""}
 
     ${rep.incidents.length ? `<section class="doc-sec">

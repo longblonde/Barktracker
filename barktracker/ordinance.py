@@ -12,6 +12,7 @@ from collections import Counter, defaultdict
 from datetime import date, datetime, time as dtime, timedelta
 from zoneinfo import ZoneInfo
 
+from .holidays import is_rest_day
 from .i18n import language, note as _note, t
 from .storage import NOT_BARK, Store
 
@@ -49,7 +50,17 @@ RULE_TYPES = {
                  "help": N_("This much barking in one day")},
     "habitual": {"label": N_("Habitual pattern"), "scope": "day", "params": {"days": 3, "window_days": 7},
                  "help": N_("Days that meet any other rule, this many times within a window")},
+    "time_window": {"label": N_("Time window"), "scope": "incident",
+                    "params": {"minutes": 1, "from_hour": 13, "to_hour": 15, "week_days": 7},
+                    "help": N_("This much barking within certain hours of the day, such as a midday rest")},
+    "rest_days": {"label": N_("Sundays and holidays"), "scope": "incident", "params": {"minutes": 1},
+                  "help": N_("This much barking on a Sunday or a public holiday (Lower Saxony), all day")},
+    "disturbed_night": {"label": N_("Disturbed night"), "scope": "day", "params": {"minutes": 1},
+                        "help": N_("This much barking in total during one night's quiet hours")},
 }
+# limits for rule parameters that aren't just "zero or more": (type, key) -> (lowest, highest)
+PARAM_LIMITS = {("time_window", "from_hour"): (0, 24), ("time_window", "to_hour"): (0, 24),
+                ("time_window", "week_days"): (1, 7)}
 # legacy threshold names <-> the default rule they belong to
 _LEGACY = {"sustained_minutes": ("sustained", "minutes"), "quiet_minutes": ("quiet_hours", "minutes"),
            "daily_minutes": ("frequent", "minutes"), "habitual_days": ("habitual", "days"),
@@ -88,6 +99,9 @@ def clean_rule(r: dict, taken: set[str]) -> dict:
         v = float((r.get("params") or {}).get(k, dflt))
         if v < 0:
             raise ValueError(t("{k} must be zero or more", k=k))
+        lo, hi = PARAM_LIMITS.get((typ, k), (0, None))
+        if v < lo or hi is not None and v > hi:
+            raise ValueError(t("{k} must be between {lo} and {hi}", k=k, lo=lo, hi=hi))
         params[k] = int(v) if v.is_integer() else v
     rid = str(r.get("id") or "").strip()
     if not rid or rid in taken:
@@ -321,6 +335,49 @@ def quiet_overlap(start: float, end: float, th: dict, clock: Clock) -> float:
     return sum(max(0.0, min(end, b) - max(start, a)) for a, b in quiet_spans(start, end, th, clock))
 
 
+def _hour_ts(clock: Clock, d: date, hour: int) -> float:
+    """The timestamp of a whole hour of day d (24 means midnight at the end of the day)."""
+    return clock.at(d + timedelta(days=hour // 24), dtime(hour % 24, 0))
+
+
+def window_overlap(start: float, end: float, p: dict, clock: Clock) -> float:
+    """Seconds of [start, end] inside the daily time window of a "Time window" rule (from_hour to to_hour,
+    on the first week_days days of the week from Monday; a window like 22 to 6 runs past midnight)."""
+    fh, th_, n = int(p["from_hour"]), int(p["to_hour"]), int(p.get("week_days", 7))
+    if fh == th_:
+        return 0.0
+    total = 0.0
+    d, last = clock.dt(start).date() - timedelta(days=1), clock.dt(end).date()
+    while d <= last:
+        if d.weekday() < n:
+            a = _hour_ts(clock, d, fh)
+            b = _hour_ts(clock, d, th_) if th_ > fh else _hour_ts(clock, d + timedelta(days=1), th_)
+            total += max(0.0, min(end, b) - max(start, a))
+        d += timedelta(days=1)
+    return total
+
+
+def rest_day_overlap(start: float, end: float, clock: Clock) -> float:
+    """Seconds of [start, end] that fall on a Sunday or a public holiday."""
+    total = 0.0
+    d, last = clock.dt(start).date(), clock.dt(end).date()
+    while d <= last:
+        if is_rest_day(d):
+            total += max(0.0, min(end, clock.day_start(d + timedelta(days=1))) - max(start, clock.day_start(d)))
+        d += timedelta(days=1)
+    return total
+
+
+def night_seconds(incidents: list[dict], th: dict, d: date, clock: Clock) -> float:
+    """Barking in total during the quiet hours that begin on day d (a night belongs to the evening it starts)."""
+    qs, qe = quiet_window(th, d)
+    if qs == qe:
+        return 0.0
+    a = clock.at(d, qs)
+    b = clock.at(d if qe > qs else d + timedelta(days=1), qe)
+    return sum(max(0.0, min(i["end_ts"], b) - max(i["start_ts"], a)) for i in incidents)
+
+
 def build_incidents(episodes: list[dict], th: dict, clock: Clock, rules: list[dict] | None = None) -> list[dict]:
     """Merge episodes separated by short pauses into incidents and flag them by the incident rules."""
     rules = [r for r in (rules or rules_from_thresholds(th)) if r.get("enabled", True)]
@@ -348,6 +405,12 @@ def build_incidents(episodes: list[dict], th: dict, clock: Clock, rules: list[di
                 flags.append(r["id"])
             elif r["type"] == "quiet_hours" and inc["quiet_seconds"] > 0 and inc["quiet_seconds"] >= p["minutes"] * 60:
                 flags.append(r["id"])
+            elif r["type"] == "time_window" and p["minutes"] > 0:
+                if window_overlap(inc["start_ts"], inc["end_ts"], p, clock) >= p["minutes"] * 60:
+                    flags.append(r["id"])
+            elif r["type"] == "rest_days" and p["minutes"] > 0:
+                if rest_day_overlap(inc["start_ts"], inc["end_ts"], clock) >= p["minutes"] * 60:
+                    flags.append(r["id"])
             elif r["type"] == "intermittent":
                 lo = inc["end_ts"] - p["window_hours"] * 3600
                 total = sum(min(o["end_ts"], inc["end_ts"]) - max(o["start_ts"], lo)
@@ -359,14 +422,14 @@ def build_incidents(episodes: list[dict], th: dict, clock: Clock, rules: list[di
 
 
 def flag_days(incidents: list[dict], th: dict, d0: date, d1: date,
-              rules: list[dict] | None = None) -> dict[str, dict]:
+              rules: list[dict] | None = None, clock: Clock | None = None) -> dict[str, dict]:
     """Per-day totals plus the day rules' flags (frequent days, habitual patterns)."""
     rules = [r for r in (rules or rules_from_thresholds(th)) if r.get("enabled", True)]
     days: dict[str, dict] = {}
     d = d0
     while d <= d1:
         days[d.isoformat()] = {"date": d.isoformat(), "incidents": 0, "seconds": 0.0, "barks": 0,
-                               "quiet_seconds": 0.0, "flags": [], "flagged_incidents": 0}
+                               "quiet_seconds": 0.0, "night_seconds": 0.0, "flags": [], "flagged_incidents": 0}
         d += timedelta(days=1)
     for inc in incidents:
         day = days.get(inc["date"])
@@ -379,8 +442,14 @@ def flag_days(incidents: list[dict], th: dict, d0: date, d1: date,
         if inc["flags"]:
             day["flagged_incidents"] += 1
     for day in days.values():
+        day["day_seconds"] = max(0.0, day["seconds"] - day["quiet_seconds"])      # barking outside quiet hours
+        if clock is not None:
+            day["night_seconds"] = night_seconds(incidents, th, date.fromisoformat(day["date"]), clock)
         for r in rules:
             if r["type"] == "frequent" and day["seconds"] > 0 and day["seconds"] >= r["params"]["minutes"] * 60:
+                day["flags"].append(r["id"])
+            elif r["type"] == "disturbed_night" and day["night_seconds"] > 0 \
+                    and day["night_seconds"] >= r["params"]["minutes"] * 60:
                 day["flags"].append(r["id"])
         day["qualifying"] = bool(day["flags"] or day["flagged_incidents"])
     keys = sorted(days)
@@ -428,6 +497,18 @@ def describe_rule(r: dict, th: dict) -> str:
     if typ == "habitual":
         return t("{days} or more days meeting a rule within {window} days",
                  days=p["days"], window=p["window_days"])
+    if typ == "time_window":
+        days = {7: t("every day"), 6: t("Monday to Saturday"), 5: t("Monday to Friday")}.get(
+            int(p["week_days"]), t("the first {n} days of the week", n=int(p["week_days"])))
+        return t("at least {minutes} min of barking between {start} and {end}, {days}", minutes=p["minutes"],
+                 start=_fmt12(f"{int(p['from_hour']) % 24:02d}:00"), end=_fmt12(f"{int(p['to_hour']) % 24:02d}:00"),
+                 days=days)
+    if typ == "rest_days":
+        return t("at least {minutes} min of barking on a Sunday or public holiday (Lower Saxony), all day",
+                 minutes=p["minutes"])
+    if typ == "disturbed_night":
+        return t("at least {minutes} min of barking in total during one night's quiet hours, {quiet}",
+                 minutes=p["minutes"], quiet=quiet_text(th))
     raise KeyError(typ)
 
 
@@ -580,7 +661,7 @@ def build_report(store: Store, tz: str | None, d0: date, d1: date, dog_id: int |
     inc_rules = [r["id"] for r in rules if RULE_TYPES[r["type"]]["scope"] == "incident"]
     day_rules = [r["id"] for r in rules if RULE_TYPES[r["type"]]["scope"] == "day"]
     incidents = build_incidents(selected, th, clock, rules)
-    days = flag_days(incidents, th, d0, d1, rules)
+    days = flag_days(incidents, th, d0, d1, rules, clock)
     for inc in incidents:
         inc["day_flags"] = list(days.get(inc["date"], {}).get("flags", []))
     if flagged_only:   # incidents that themselves meet a criterion (sustained / quiet hours)
@@ -601,6 +682,9 @@ def build_report(store: Store, tz: str | None, d0: date, d1: date, dog_id: int |
         "flagged_incidents": sum(1 for i in incidents if i["flags"]),
         "days_flagged": {f: sum(1 for d in day_list if f in d["flags"]) for f in day_rules},
         "quiet_incidents": sum(1 for i in incidents if i["quiet_seconds"] > 0),
+        "quiet_seconds": sum(d["quiet_seconds"] for d in day_list),
+        "day_seconds": sum(d["day_seconds"] for d in day_list),
+        "nights": _nights_summary(day_list, [r["id"] for r in rules if r["type"] == "disturbed_night"]),
         "longest": {"start_ts": longest["start_ts"], "duration": longest["duration"]} if longest else None,
     }
     return {
@@ -614,6 +698,24 @@ def build_report(store: Store, tz: str | None, d0: date, d1: date, dog_id: int |
         "summary": summary, "days": day_list,
         "incidents": [_incident_out(i, clock) for i in incidents],
     }
+
+
+def _nights_summary(day_list: list[dict], rule_ids: list[str]) -> dict:
+    """Nights with barking (a night belongs to the evening it starts), how many met the "Disturbed night"
+    rule (None without such a rule), and the same per calendar week."""
+    nights = [{"date": d["date"], "seconds": round(d["night_seconds"], 1),
+               "disturbed": any(f in d["flags"] for f in rule_ids)} for d in day_list if d["night_seconds"] > 0]
+    weeks: dict[str, dict] = {}
+    for n in nights:
+        d = date.fromisoformat(n["date"])
+        monday = (d - timedelta(days=d.weekday())).isoformat()
+        w = weeks.setdefault(monday, {"week_start": monday, "nights": 0, "disturbed": 0, "seconds": 0.0})
+        w["nights"] += 1
+        w["disturbed"] += 1 if n["disturbed"] else 0
+        w["seconds"] += n["seconds"]
+    return {"list": nights, "with_barking": len(nights), "seconds": round(sum(n["seconds"] for n in nights), 1),
+            "disturbed": sum(1 for n in nights if n["disturbed"]) if rule_ids else None,
+            "weeks": [weeks[k] for k in sorted(weeks)]}
 
 
 def _incident_out(inc: dict, clock: Clock) -> dict:

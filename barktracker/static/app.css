@@ -750,3 +750,5 @@ dialog.ask .row { gap: 8px; margin-top: 16px; flex-wrap: wrap; }
 dialog.ask::backdrop { background: rgb(0 0 0 / .45); }
 .reporter label.wide { margin-top: 10px; }
 .reporter textarea { font: inherit; font-size: 15px; color: var(--ink); border: 1px solid var(--rule); border-radius: var(--radius-sm); padding: 7px 9px; background: var(--panel); width: 100%; resize: vertical; }
+.doc tfoot th { border-top: 2px solid var(--rule); font-weight: 600; text-align: left; }
+.doc tfoot th.num { text-align: right; }

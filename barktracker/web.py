@@ -1668,12 +1668,14 @@ def render_csv(rep: dict, kind: str = "incidents") -> str:
     subject = rep["subject"]["kind"] != "all"
     if kind == "daily":
         w.writerow([t("Date"), t("Day"), t("Incidents"), t("Total barking (m:ss)"), t("Total barking (seconds)"),
-                    t("Barks"), t("Minutes during quiet hours"), t("Meets criteria")])
+                    t("Barks"), t("Minutes during daytime"), t("Minutes during quiet hours"),
+                    t("Minutes during the night starting this day"), t("Meets criteria")])
         for d in rep["days"]:
             dt = date.fromisoformat(d["date"])
             flags = list(d["flags"]) + ([t("Incident criteria")] if d["flagged_incidents"] else [])
             w.writerow([fmt_day(d["date"]), weekday(dt), d["incidents"], O.fmt_dur(d["seconds"]),
-                        round(d["seconds"]), d["barks"], num(round(d["quiet_seconds"] / 60, 1)),
+                        round(d["seconds"]), d["barks"], num(round(d["day_seconds"] / 60, 1)),
+                        num(round(d["quiet_seconds"] / 60, 1)), num(round(d["night_seconds"] / 60, 1)),
                         "; ".join(labels.get(f, f) for f in flags)])
         return buf.getvalue()
     head = [t("Incident"), t("Date"), t("Day"), t("Start ({tz})", tz=tz), t("End ({tz})", tz=tz), t("Duration (m:ss)"),
