@@ -729,7 +729,7 @@ def _incident_out(inc: dict, clock: Clock) -> dict:
         names.update(ep.get("dog_names", {}))
     confirmed = sum(ep.get("confirmed", 0) for ep in eps)
     auto = sum(ep.get("auto", 0) for ep in eps)
-    notes = "; ".join(_note(ep["note"]) for ep in eps if ep.get("note"))
+    notes = "; ".join(dict.fromkeys(_note(ep["note"]) for ep in eps if ep.get("note")))   # each note once
     return {
         "number": inc["number"], "date": inc["date"], "weekday": weekday_short(s),
         "start_ts": inc["start_ts"], "end_ts": inc["end_ts"],

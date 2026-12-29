@@ -140,3 +140,12 @@ def test_rule_titles_may_be_up_to_120_characters():
     r = O.clean_rule({"type": "quiet_hours", "label": title}, set())
     assert len(r["label"]) == 120 == O.RULE_LABEL_MAX
     assert O.clean_rule({"type": "quiet_hours", "label": "Nachtruhe 22–6 Uhr"}, set())["label"] == "Nachtruhe 22–6 Uhr"
+
+
+def test_identical_notes_of_one_incident_are_printed_once():
+    inc = O.build_incidents([{**ep(ts(2026, 12, 28, 20, 0) + 10 * k, 5), "id": k, "note": "Added from “I hear barking”."}
+                             for k in range(4)] + [{**ep(ts(2026, 12, 28, 20, 1), 5), "id": 9, "note": "mail carrier"}],
+                            TH, CLOCK)
+    assert len(inc) == 1 and len(inc[0]["episodes"]) == 5
+    out = O._incident_out({**inc[0], "number": 1, "day_flags": []}, CLOCK)
+    assert out["notes"] == "Added from “I hear barking”.; mail carrier"
