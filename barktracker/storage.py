@@ -212,6 +212,24 @@ class Store:
         with self.tx() as c:
             c.executemany("UPDATE barks SET label_dog_id=? WHERE id=?", [(dog_id, b) for b in bark_ids])
 
+    def label_snapshot(self, bark_ids: list[int]) -> dict:
+        """The labels of these barks and the reviewed / not-a-bark state of their clips, to put back later (undo)."""
+        ids = [int(i) for i in bark_ids]
+        if not ids:
+            return {"barks": [], "episodes": []}
+        marks = ",".join("?" * len(ids))
+        return {"barks": [[r["id"], r["label_dog_id"]] for r in
+                          self.q(f"SELECT id, label_dog_id FROM barks WHERE id IN ({marks})", ids)],
+                "episodes": [[r["id"], r["reviewed"], r["false_positive"]] for r in
+                             self.q("SELECT id, reviewed, false_positive FROM episodes WHERE id IN"
+                                    f" (SELECT episode_id FROM barks WHERE id IN ({marks}))", ids)]}
+
+    def restore_labels(self, snap: dict) -> None:
+        with self.tx() as c:
+            c.executemany("UPDATE barks SET label_dog_id=? WHERE id=?", [(lab, i) for i, lab in snap["barks"]])
+            c.executemany("UPDATE episodes SET reviewed=?, false_positive=? WHERE id=?",
+                          [(r, f, i) for i, r, f in snap["episodes"]])
+
     def label_episode(self, episode_id: int, dog_id: int | None) -> None:
         with self.tx() as c:
             c.execute("UPDATE barks SET label_dog_id=? WHERE episode_id=?", (dog_id, episode_id))

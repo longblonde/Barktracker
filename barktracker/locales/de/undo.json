@@ -1,0 +1,11 @@
+{
+ "Undo": "Rückgängig",
+ "Redo": "Wiederherstellen",
+ "Nothing to undo": "Nichts zum Rückgängigmachen",
+ "Nothing to redo": "Nichts zum Wiederherstellen",
+ "Undo: {what}": "Rückgängig: {what}",
+ "Redo: {what}": "Wiederherstellen: {what}",
+ "Undone: {what}": "Rückgängig gemacht: {what}",
+ "Redone: {what}": "Wiederhergestellt: {what}",
+ "{what}, clip at {time}": "{what}, Clip von {time}"
+}

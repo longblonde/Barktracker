@@ -68,6 +68,12 @@ class LabelIn(BaseModel):
     dog_id: int | None = None          # 0 = not a bark, null = clear label
 
 
+class LabelRestoreIn(BaseModel):
+    """What a label step looked like before (undo) or after (redo): [bark id, label] and [clip id, reviewed, not a bark]."""
+    barks: list[tuple[int, int | None]]
+    episodes: list[tuple[int, int, int]]
+
+
 class BarkLabelIn(BaseModel):
     bark_ids: list[int]
     dog_id: int | None = None
@@ -585,15 +591,17 @@ def create_app(bark: BarkApp) -> FastAPI:
     def label_episode(eid: int, body: LabelIn):
         get_ep(eid)
         _check_dog(body.dog_id)
+        before = store.label_snapshot([b["id"] for b in store.barks_for(eid)])
         store.label_episode(eid, body.dog_id)
         if body.dog_id is None:
             store.refresh_episode_flags(eid)
         info = bark.retrain()
-        return {"episode": episode(eid), "identifier": info}
+        return {"episode": episode(eid), "identifier": info, "undo": before}
 
     @app.post("/api/barks/label")
     def label_barks(body: BarkLabelIn):
         _check_dog(body.dog_id)
+        before = store.label_snapshot(body.bark_ids)
         store.label_barks(body.bark_ids, body.dog_id)
         eps = {r["episode_id"] for r in store.q(
             f"SELECT DISTINCT episode_id FROM barks WHERE id IN ({','.join('?' * len(body.bark_ids))})",
@@ -601,7 +609,18 @@ def create_app(bark: BarkApp) -> FastAPI:
         for e in eps:
             store.refresh_episode_flags(e)
             store.set_episode(e, reviewed=1)
-        return {"identifier": bark.retrain()}
+        return {"identifier": bark.retrain(), "undo": before}
+
+    @app.post("/api/labels/restore")
+    def restore_labels(body: LabelRestoreIn):
+        """Undo or redo a label step: put the labels and clip states back and answer with what they were
+        just before, so the opposite step is one call away."""
+        for _, lab in body.barks:
+            _check_dog(lab)
+        before = store.label_snapshot([i for i, _ in body.barks])
+        store.restore_labels({"barks": [list(b) for b in body.barks], "episodes": [list(e) for e in body.episodes]})
+        info = bark.retrain()
+        return {"undo": before, "identifier": info, "episode_ids": [e[0] for e in body.episodes]}
 
     @app.delete("/api/episodes/{eid}")
     def delete_episode(eid: int, keep_training: bool = False):

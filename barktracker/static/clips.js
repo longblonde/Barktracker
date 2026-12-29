@@ -18,6 +18,44 @@ const CLIPS_FIRST = 50, CLIPS_MORE = 30;
 let clipFeed = null;          // { qs, loaded, total, busy, done, gen } for the list on screen
 let clipGen = 0;
 
+// Undo and redo of labelling, for this browser session (newest step last). The server hands back what the
+// labels looked like before each step; /api/labels/restore puts that back and returns what it replaced.
+const LABEL_HISTORY = { undo: [], redo: [], busy: false };
+const LABEL_HISTORY_MAX = 30;
+
+function recordLabelStep(snap, epId, what) {
+  if (!snap) return;
+  LABEL_HISTORY.undo.push({ snap, ep: epId, what });
+  if (LABEL_HISTORY.undo.length > LABEL_HISTORY_MAX) LABEL_HISTORY.undo.shift();
+  LABEL_HISTORY.redo.length = 0;                        // a new step ends the redo line
+  drawUndoButtons();
+}
+
+function drawUndoButtons() {
+  for (const [id, dir, none, label] of [["undoBtn", "undo", t("Nothing to undo"), t("Undo: {what}")], ["redoBtn", "redo", t("Nothing to redo"), t("Redo: {what}")]]) {
+    const b = document.getElementById(id), last = LABEL_HISTORY[dir][LABEL_HISTORY[dir].length - 1];
+    if (!b) continue;
+    b.disabled = !last;
+    b.title = last ? label.replace("{what}", () => last.what) : none;
+  }
+}
+
+async function stepLabels(dir) {
+  const from = LABEL_HISTORY[dir], to = LABEL_HISTORY[dir === "undo" ? "redo" : "undo"], entry = from[from.length - 1];
+  if (!entry) { toast(dir === "undo" ? t("Nothing to undo") : t("Nothing to redo")); return; }
+  if (LABEL_HISTORY.busy) return;
+  LABEL_HISTORY.busy = true;
+  try {
+    const res = await api("/api/labels/restore", { method: "POST", body: entry.snap });
+    from.pop(); to.push({ snap: res.undo, ep: entry.ep, what: entry.what });
+    toast(dir === "undo" ? t("Undone: {what}", { what: entry.what }) : t("Redone: {what}", { what: entry.what }));
+    drawUndoButtons();
+    route.arg = String(entry.ep); history.replaceState(null, "", `#/clips/${entry.ep}`);   // show the clip it changed
+    await renderClips();
+  } catch (e) { toast(e.message); }
+  finally { LABEL_HISTORY.busy = false; }
+}
+
 function loadClipPrefs() {
   if (S.clipPrefsLoaded) return;
   S.clipPrefsLoaded = true;
@@ -49,6 +87,7 @@ async function renderClips() {
           ${Object.entries(TAGS).map(([k, [label]]) => `<option value="${k}" ${f.tag === k ? "selected" : ""}>${label}</option>`).join("")}
           ${f.hideNb ? "" : `<option value="nb" ${f.tag === "nb" ? "selected" : ""}>${t("Not a bark")}</option>`}</select>
         <label class="row" style="gap:6px">${t("At least")} <input type="number" id="fMin" min="0" step="5" value="${f.min || 0}" style="width:5em"> s</label>
+        <span class="row" style="gap:6px"><button type="button" class="btn" id="undoBtn" disabled>↶ ${t("Undo")}</button><button type="button" class="btn" id="redoBtn" disabled>↷ ${t("Redo")}</button></span>
         <span class="muted small" style="margin-left:auto">${r.total === 1 ? t("1 clip") : t("{n} clips", { n: r.total })}</span>
       </div>
       ${!f.hideNb && nb.with_audio ? `<div class="notice nb small">${t("Clips marked “Not a bark” teach the Pi to ignore similar sounds")}${nb.filter_active ? ` (${t("it's doing so now")})` : ""}. ${t("Their audio isn't needed for that.")} <button class="btn" id="nbBulk">${t("Delete audio of all {n} ({mb} MB)", { n: nb.with_audio, mb: nb.audio_mb })}</button></div>` : ""}
@@ -57,6 +96,9 @@ async function renderClips() {
       <p class="small muted">${t("Select a clip to open it here. While one is open, ↑ and ↓ move to the clip above or below.")}</p>
     </section>`;
   const reload = () => { f.offset = 0; location.hash = "#/clips"; renderClips(); };
+  $("#undoBtn").onclick = () => stepLabels("undo");
+  $("#redoBtn").onclick = () => stepLabels("redo");
+  drawUndoButtons();
   $("#fHideNb").onchange = (e) => { f.hideNb = e.target.checked; if (f.hideNb && f.tag === "nb") f.tag = ""; try { localStorage.setItem("bt.hideNb", f.hideNb ? "1" : "0"); } catch (_) { /* */ } reload(); };
   $("#fDog").onchange = (e) => { f.dog = e.target.value; reload(); };
   $("#fTag").onchange = (e) => { f.tag = e.target.value; reload(); };
@@ -85,6 +127,11 @@ async function renderClips() {
     if (row && (ev.key === "Enter" || ev.key === " ") && ev.target === row) { ev.preventDefault(); toggleClip(Number(row.dataset.id)); }
   });
   document.onkeydown = (ev) => {
+    if (route.name === "clips" && (ev.ctrlKey || ev.metaKey) && !ev.altKey && !ev.target.closest?.("input, textarea, select")) {
+      const k = ev.key.toLowerCase();
+      if (k === "z" && !ev.shiftKey) { ev.preventDefault(); stepLabels("undo"); return; }
+      if ((k === "z" && ev.shiftKey) || k === "y") { ev.preventDefault(); stepLabels("redo"); return; }
+    }
     if (route.name !== "clips" || ev.target.closest?.("input, textarea, select, audio") || ev.metaKey || ev.ctrlKey || ev.altKey) return;
     const open = list.querySelector(".ep.open"); if (!open) return;
     const rows = [...list.querySelectorAll(".ep[data-id]")], i = rows.indexOf(open);
@@ -269,9 +316,10 @@ async function clipDetail(box, id, row) {
       try {
         const res = sel.size ? await api("/api/barks/label", { method: "POST", body: { bark_ids: [...sel], dog_id: v } })
           : await api(`/api/episodes/${id}/label`, { method: "POST", body: { dog_id: v } });
+        const who = v === null ? t("Labels cleared") : v === 0 ? t("Marked as not a bark") : v === -1 ? t("Marked as an unknown dog") : t("Labelled as {name}", { name: S.dogs[v]?.name });
+        recordLabelStep(res.undo, id, t("{what}, clip at {time}", { what: who, time: fmtTime(ep.start_ts) }));
         if (v === 0 && !sel.size && S.clipFilters.hideNb) { moveOn(t("Marked as not a bark")); return; }
         Object.assign(ep, await api(`/api/episodes/${id}?all_kinds=true`)); sel.clear(); drawMarks(); drawLabeler();
-        const who = v === null ? t("Labels cleared") : v === 0 ? t("Marked as not a bark") : v === -1 ? t("Marked as an unknown dog") : t("Labelled as {name}", { name: S.dogs[v]?.name });
         const info = res.identifier || {};
         toast(info.trained ? t("{who}. Retrained on {n} labelled barks.", { who, n: Object.values(info.counts).reduce((a, c) => a + c, 0) }) : `${who}.`);
         refreshRow();
@@ -285,7 +333,11 @@ async function clipDetail(box, id, row) {
       else if (act === "delete") {
         if (!confirm(t("Delete this clip and its log entry? This can't be undone."))) return;
         await api(`/api/episodes/${id}`, { method: "DELETE" }); moveOn(t("Clip deleted"));
-      } else if (act === "restore") { await api(`/api/episodes/${id}/label`, { method: "POST", body: { dog_id: null } }); moveOn(t("Restored as barking")); }
+      } else if (act === "restore") {
+        const res = await api(`/api/episodes/${id}/label`, { method: "POST", body: { dog_id: null } });
+        recordLabelStep(res.undo, id, t("{what}, clip at {time}", { what: t("Restored as barking"), time: fmtTime(ep.start_ts) }));
+        moveOn(t("Restored as barking"));
+      }
       else if (act === "audio") { await api(`/api/episodes/${id}?keep_training=true`, { method: "DELETE" }); moveOn(t("Audio deleted; the filter still remembers this sound")); }
       else if (act === "forget") {
         if (!confirm(t("Delete this clip and stop using it to recognize false alarms? This can't be undone."))) return;
