@@ -1,12 +1,13 @@
 # BarkTracker
 
-A Raspberry Pi 4 that listens for barking, logs when it happens and for how long, saves a clip of each episode, and learns to tell dogs apart. When a neighbor's dog is the problem, it turns the log into a clean, printable complaint report (or CSV) that cites your local noise ordinance. Everything runs on the Pi; the dashboard is a web page on your home network.
+A Raspberry Pi or small PC (an Intel N100, for example) that listens for barking, logs when it happens and for how long, saves a clip of each episode, and learns to tell dogs apart. When a neighbor's dog is the problem, it turns the log into a clean, printable complaint report (or CSV) that cites your local noise ordinance. Everything runs on that one device (called "the Pi" below, whichever you use); the dashboard is a web page on your home network.
 
 ![Dashboard](docs/overview.png)
 
 ## What it does
 
-- **Automatic detection.** A cheap loudness gate wakes Google's [YAMNet](https://www.kaggle.com/models/google/yamnet) sound classifier only when something loud happens, so the Pi idles in a quiet house and still runs a proper model on every candidate sound.
+- **Automatic detection.** A cheap loudness gate wakes Google's [YAMNet](https://www.kaggle.com/models/google/yamnet) sound classifier only when something loud happens, so the Pi idles in a quiet house and still runs a proper model on every candidate sound. On a faster device, choose one of the newer fmn models under Settings: they hear distant barks far better ([docs/MODELS.md](docs/MODELS.md)).
+- **Compare sound models.** Check a saved clip or capture with several models side by side, or let a second model listen along and keep what only it heard.
 - **Episodes, not just barks.** Barks less than 8 s apart (configurable) are grouped into one episode with a start time, duration, bark count and peak level.
 - **Clips for review.** Each episode is saved as a WAV with 2 s of lead-in and lead-out. The clip page shows a spectrogram with every bark marked; click a bark to hear it alone.
 - **Which dog.** Label a few barks per dog in the dashboard and new barks are matched to the closest voice automatically. Mark false alarms as "Not a bark" and similar sounds get ignored from then on.
@@ -35,6 +36,7 @@ A Raspberry Pi 4 that listens for barking, logs when it happens and for how long
 | Part | Notes |
 |---|---|
 | Raspberry Pi 4 (2 GB or more) | The target. Use **64-bit** Raspberry Pi OS (Bookworm or later, Lite is fine) so the YAMNet runtime installs. A YAMNet check takes tens of milliseconds and only runs on loud sounds, so the Pi stays mostly idle. |
+| or: a small PC, e.g. Intel N100 | 64-bit Debian or Ubuntu, directly or in a Proxmox VM or container. Use the **fmn06** model. In a VM, pass the USB microphone through; a container needs access to the host's `/dev/snd`. |
 | USB webcam with a microphone, e.g. Logitech C920 / C922 / Brio | Picked automatically (`audio.device: auto`). The stereo mics are mixed to mono, and if the webcam won't record at 16 kHz Barktracker uses its native rate (often 32 or 48 kHz) and resamples. Any other USB mic works too. |
 | microSD 32 GB+ or USB SSD | About 2 MB per minute of clip audio. |
 | Official Pi 4 power supply | Webcams draw extra current; under-powered Pis drop USB audio. |
@@ -50,7 +52,7 @@ git clone <this repo> barktracker && cd barktracker
 ./scripts/install.sh
 ```
 
-The installer sets up a Python venv, the TFLite runtime, downloads YAMNet (~4 MB), writes `config.yaml` with your Pi's time zone, and starts the `barktracker` service. Open `http://<pi-address>:8080`.
+The installer sets up a Python venv, the TFLite and ONNX runtimes, downloads the sound models (~26 MB), writes `config.yaml` with your Pi's time zone, and starts the `barktracker` service. Open `http://<pi-address>:8080`.
 
 ### Check the microphone
 
@@ -68,13 +70,13 @@ Calm background noise should read around -60 to -45 dBFS and a bark well above -
 The pages, in menu order:
 
 - **Dashboard.** The day at a glance (pick another day with the arrows), the last two weeks, when barking happens by weekday and hour, and, with two microphones, a chart of where it comes from. Quiet hours are striped. The chips at the top (Dogs or Households) narrow everything to the dogs you pick; your choice is remembered in this browser. The card at the bottom says how many clips need review and how many are new since you last opened Clips.
-- **Clips.** Every recording, newest first. Select one and it opens in place: a spectrogram with every bark marked, the player, who's barking, a note. Label the whole clip, or select barks on the spectrogram (shift-select for several) and label those; clips with two dogs are best labelled bark by bark. **Unknown dog** keeps it as barking without crediting anyone or teaching the Pi anything. While a clip is open, ↑ and ↓ (or k and j) move to the next one. Each row says how it was decided: **Manual** (you labelled or reviewed it), **Auto** (found and matched automatically, with good confidence) or **Unreviewed** (nobody has checked it and something is uncertain: a bark score under 60%, a dog it couldn't name, or a match under 75%; adjustable under Settings → Advanced). The list starts with the newest 50 and fetches more as you scroll; the filters cover every clip and start the list over. Opening a clip counts as reviewing it. **Hide clips that aren't barking** is on by default; untick it to review, restore or clear out the clips marked "Not a bark".
+- **Clips.** Every recording, newest first. Select one and it opens in place: a spectrogram with every bark marked, the player, who's barking, a note. Label the whole clip, or select barks on the spectrogram (shift-select for several) and label those; clips with two dogs are best labelled bark by bark. **Unknown dog** keeps it as barking without crediting anyone or teaching the Pi anything. **Add a missed bark** is for a bark the Pi didn't catch: press it, click its place in the spectrogram, and the bark is added (snapping to the nearest sound onset) as "Unknown dog", the clip is stretched to cover it, and you then choose who it was; a mistaken one is taken back with Undo (Ctrl+Z) and Redo. While a clip is open, ↑ and ↓ (or k and j) move to the next one. Each row says how it was decided: **Manual** (you labelled or reviewed it), **Auto** (found and matched automatically, with good confidence) or **Unreviewed** (nobody has checked it and something is uncertain: a bark score under 60%, a dog it couldn't name, or a match under 75%; adjustable under Settings → Advanced). The list starts with the newest 50 and fetches more as you scroll; the filters cover every clip and start the list over. Opening a clip counts as reviewing it. **Hide clips that aren't barking** is on by default; untick it to review, restore or clear out the clips marked "Not a bark".
 - **Report.** Your local rules at the top (see [Noise ordinance](#noise-ordinance)), then who and when to report on, then the printable report.
 - **Dogs.** Dogs grouped by household (the address they live at; dogs at the same address are one household, and a household report covers all of them). Set each dog's color, size, breed, owner and description. **Details** opens a page for one dog: barking per day, time of day, a weekday-by-hour density map, its voice (pitch, tone and bark-length spread, and its most typical barks to see and hear), where it barks from, its rhythm and its longest clips. After 3 labelled barks per dog, new barks are matched automatically. Barks it isn't sure about stay "Unidentified". **Dogs you haven't named** lists groups of unidentified barks that sound alike (and, with two microphones, come from the same way) and keep turning up on several days; play the examples, then name it, say which of your dogs it is, or mark it "Not a dog". That labels every bark in the group, not just the examples.
 - **Tuning.** See [Detection and tuning](#detection-and-tuning).
 - **Settings.** See [Settings](#settings).
 
-**False alarms.** Mark a sound "Not a bark" and it drops out of the stats; after a few examples, similar sounds are filtered out before they're logged. Deleting just the audio of those clips frees disk space and keeps what was learned.
+**False alarms.** Mark a sound "Not a bark" and it drops out of the stats; after a few examples, similar sounds are filtered out before they're logged. How sure the match must be before a sound is set to "Not a bark" by itself has its own slider (Settings → Telling dogs apart, "How sure “Not a bark” must be"; default as for dogs, 55%). Deleting just the audio of those clips frees disk space and keeps what was learned.
 
 **How barking time is counted.** A clip runs from the start of its first bark to the end of its last, so the short pauses between barks count; a pause longer than "Quiet time that ends a clip" (Settings → Microphone and detection) ends it, and that silence isn't counted. Pre- and post-roll audio is not counted. "Last two weeks" adds up the clips that started each day.
 
@@ -84,7 +86,7 @@ The pages, in menu order:
 
 Each section is a card that opens when you need it (Open all / Close all at the top). Everything takes effect immediately, no restart needed:
 
-- **Microphone and detection:** which microphone, **Mix to mono**, **Stereo** (two capsules on one device, for direction) or **Two microphones**, the distance between them, microphone boost, quiet time that ends a clip, smallest clip, how calm the background must be for the live band's daytime nap (it depends on the microphone, so it's here rather than in the theme), ignoring learned false alarms, and how dogs are told apart (labels needed, match confidence, using direction). The three detection levels themselves are set on the Tuning page, where you can see their effect.
+- **Microphone and detection:** the [sound model](docs/MODELS.md) and a second one to compare, a **low cut** that keeps rumble from hiding barks, which microphone, **Mix to mono**, **Stereo** (two capsules on one device, for direction) or **Two microphones**, the distance between them, microphone boost, quiet time that ends a clip, smallest clip, how calm the background must be for the live band's daytime nap (it depends on the microphone, so it's here rather than in the theme), ignoring learned false alarms, and how dogs are told apart (labels needed, match confidence, using direction). The three detection levels themselves are set on the Tuning page, where you can see their effect.
 - **Storage and backup:** disk usage, how much audio recent barking adds per day and how many days the cap holds, clip retention, disk cap, clip length, pre and post roll; and the USB backup drive (see [Backup and restore](#backup-and-restore)).
 - **Alerts:** a list you add to and remove from, like alarms on a phone. Each alert goes to one place (ntfy, Discord, Slack, or a JSON webhook for Home Assistant and the like) when its condition is met: a clip ends (optionally only if it meets a report rule, or lasts long enough), barking has gone on for N minutes (once per clip, while it's still happening), or a daily or weekly summary at a set time. Each can be limited to quiet hours and to certain dogs. **Test** sends a sample.
 - **Theme:** pick a theme, duplicate one to make your own, and change everything about the look: name, light or dark, corner roundness and alert color; the **Live band** (daytime napping, "Hearing a car" notes and how sure the model must be, BARK words, and the nap, sit and bark pictures, with a link to the calm threshold); the colors (light and dark); and behavior (tab alert, calm motion). Built-in themes can't be changed, but your own pictures (used by any theme without pictures of its own) can always be added and removed there. A theme can carry its own live band pictures: copy the current ones in, and the theme then downloads as a .zip with them. Upload a .json or .zip someone shared. Your themes are stored in `data/themes/` and backed up with everything else.
@@ -122,6 +124,11 @@ The **Local rules** panel at the top of the Report page holds the rule your repo
 | Intermittent | 30 min within 3 hours | barking on and off that adds up within a window, as many cities word it |
 | Frequent day | 30 min | barking in one day |
 | Habitual pattern | 3 days within 7 | days that meet any other rule |
+| Time window | 1 min, 13 to 15 h, every day | barking inside fixed hours, such as a midday rest; a window like 22 to 6 runs past midnight; "for the first N days of the week" (6 = Monday to Saturday) |
+| Sundays and holidays | 1 min | barking on a Sunday or a public holiday in Lower Saxony (worked out from Easter, nothing to download), all day |
+| Disturbed night | 1 min | barking in total during one night's quiet hours; a night belongs to the evening it starts |
+
+The report also splits each day's barking into **daytime** and **quiet hours** (the quiet hours you set), with a total row, and lists the **nights** with barking, the ones that met a "Disturbed night" rule, and the same per week.
 
 Check the current code before filing; ordinances change. To add a preset for your city, add an entry to `PRESETS` in `barktracker/ordinance.py` (pull requests welcome).
 
@@ -140,12 +147,13 @@ The printed report includes: who and what the complaint is about, the period, yo
 mic ─► 50 ms frames ─► noise floor tracker + onset gate
                               │ (only on a sudden loud sound)
                               ▼
-               ~1 s window ─► YAMNet ─► P(bark) ≥ 0.35 ? ─► dog matcher ─► episode + clip
+               ~1 s window ─► sound model ─► score ≥ its threshold ? ─► dog matcher ─► episode + clip
 ```
 
 - **Exact bark positions.** The trigger often fires on noise just before a bark, and the model only says a bark is somewhere in the next second. So each bark is pinned to its actual attack in the bark frequency band (300 to 3500 Hz) at 10 ms resolution.
 - **Second pass after each episode.** When an episode ends, a background pass re-scans the whole clip: it finds every attack, judges each one on its own with neighbouring sounds faded out, and rewrites the episode's barks with exact positions and lengths, adding barks the live pass missed and removing duplicates. Distant barks over road noise often score low with the sound model, so inside an episode it already confirmed, the second pass also counts strong attacks that sound like a dog or match the shape of the clip's other barks, as long as they're about as loud; a quiet echo right after a bark stays part of that bark. Labels you've already given move with their bark. Existing clips are re-scanned automatically after updating; `python -m barktracker refine --all` redoes everything.
 - The noise floor adapts downward quickly and upward slowly, so a fan switching on raises the threshold over a few minutes without hiding barks.
+- The sound model is a choice: YAMNet (default, light), fmn04, fmn06 or fmn10 (better with distant barks). Each has its own threshold because their scores aren't on the same scale. See [docs/MODELS.md](docs/MODELS.md).
 - YAMNet scores 521 AudioSet classes; Barktracker combines *Bark*, *Bow-wow*, *Yip*, *Dog*, *Howl*, *Growling* and *Whimper (dog)* with weights. In testing on real recordings it caught all dog clips and ignored birds, rain and fireworks.
 - Without YAMNet (32-bit OS, no runtime) a simple acoustic detector is used. It catches barks but also some claps, door slams and fireworks; the "Not a bark" filter helps.
 - **Voice profiles.** Each dog's card shows its typical bark pitch, tone (brightness), bark length and spectral shape from its confirmed barks, and how often the Pi tells it apart from your other dogs (checked against your own labels).
@@ -234,6 +242,7 @@ Everything is in `config.yaml`, with comments: see [`config.example.yaml`](confi
 |---|---|
 | Fewer false alarms | `detection.bark_threshold: 0.5`, or `min_episode_barks: 2` |
 | Catch distant/quiet barks | lower `trigger_db` to 6–8, add `audio.gain_db: 6` |
+| Distant barks missed over traffic or machine hum | `detection.mode: fmn06` and `detection.highpass: true` |
 | Split episodes more finely | `detection.episode_gap: 4` |
 | Keep clips longer | `clips.retention_days`, `clips.max_disk_mb` |
 | Require login | `web.username` and `web.password` |
@@ -272,4 +281,4 @@ No build step: the dashboard is plain HTML/CSS/JS in `barktracker/static/` and w
 
 ## Credits
 
-YAMNet by Google (Apache 2.0). Bricolage Grotesque by Mathieu Triay (SIL OFL 1.1, `barktracker/static/fonts/OFL.txt`).
+YAMNet by Google (Apache 2.0). fmn models from [EfficientSED](https://github.com/theMoro/EfficientSED) by Florian Schmid, Tobias Morocutti and colleagues (MIT). Bricolage Grotesque by Mathieu Triay (SIL OFL 1.1, `barktracker/static/fonts/OFL.txt`).

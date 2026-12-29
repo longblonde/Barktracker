@@ -12,7 +12,9 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import i18n, models
 from .config import Config
+from .i18n import t
 
 META_KEY = "app_settings"
 
@@ -26,7 +28,15 @@ class Spec:
 
 
 SPECS = {s.key: s for s in [
+    Spec("ui.language", "lang"),
+    Spec("detection.mode", "model"),
+    Spec("detection.second_model", "model"),
     Spec("detection.bark_threshold", "float", 0.05, 0.95),
+    Spec("detection.threshold_fmn04", "float", 0.05, 0.95),
+    Spec("detection.threshold_fmn06", "float", 0.05, 0.95),
+    Spec("detection.threshold_fmn10", "float", 0.05, 0.95),
+    Spec("detection.highpass", "bool"),
+    Spec("detection.highpass_hz", "float", 40, 1000),
     Spec("detection.trigger_db", "float", 3, 30),
     Spec("detection.min_level_dbfs", "float", -90, -20),
     Spec("detection.episode_gap", "float", 1, 120),
@@ -40,6 +50,7 @@ SPECS = {s.key: s for s in [
     Spec("clips.retention_days", "int", 0, 3650),
     Spec("clips.max_disk_mb", "int", 0, 2_000_000),
     Spec("identify.min_confidence", "float", 0.3, 0.95),
+    Spec("identify.min_confidence_not_bark", "float", 0.3, 0.95),
     Spec("identify.min_labels_per_dog", "int", 1, 100),
     Spec("identify.use_direction", "bool"),
     Spec("audio.device", "device"),
@@ -75,7 +86,7 @@ def _set(cfg: Config, key: str, value) -> None:
 def coerce(key: str, value):
     s = SPECS.get(key)
     if s is None:
-        raise ValueError(f"{key} can't be changed here")
+        raise ValueError(t("{key} can't be changed here", key=key))
     if s.kind == "bool":
         if isinstance(value, str):
             return value.lower() in ("1", "true", "yes", "on")
@@ -83,29 +94,41 @@ def coerce(key: str, value):
     if s.kind == "color":
         v = str(value or "").strip()
         if not re.fullmatch(r"#[0-9a-fA-F]{6}", v):
-            raise ValueError("Colors look like #d4252a")
+            raise ValueError(t("Colors look like #d4252a"))
         return v.lower()
+    if s.kind == "lang":
+        v = str(value or "").strip()
+        if v not in i18n.LANGS:
+            raise ValueError(t("Unknown language"))
+        return v
+    if s.kind == "model":
+        v = str(value or "").strip()
+        if key == "detection.second_model" and v in ("", "off"):
+            return ""
+        if v not in models.CHOICES or key == "detection.second_model" and v == "auto":
+            raise ValueError(t("There's no sound model called {name}", name=v) if v else t("There's no sound model called that"))
+        return v
     if s.kind == "device":
         v = str(value or "").strip()
         return v or "auto"
     if s.kind == "path":
         v = str(value or "").strip()
         if v and not v.startswith(("/", "~")):
-            raise ValueError("The backup folder must be a full path, like /mnt/barktracker-backup")
+            raise ValueError(t("The backup folder must be a full path, like /mnt/barktracker-backup"))
         return v.rstrip("/") or None
     if s.kind == "str":
         v = (value or "").strip()
         if key == "direction.mode":
             if v not in ("stereo", "pair"):
-                raise ValueError("Direction mode is stereo or pair")
+                raise ValueError(t("Direction mode is stereo or pair"))
             return v
         return v or None
     try:
         v = float(value)
     except (TypeError, ValueError):
-        raise ValueError(f"{key} needs a number") from None
+        raise ValueError(t("{key} needs a number", key=key)) from None
     if s.lo is not None and v < s.lo or s.hi is not None and v > s.hi:
-        raise ValueError(f"{key} must be between {s.lo:g} and {s.hi:g}")
+        raise ValueError(t("{key} must be between {lo} and {hi}", key=key, lo=f"{s.lo:g}", hi=f"{s.hi:g}"))
     return int(round(v)) if s.kind == "int" else v
 
 
@@ -128,12 +151,19 @@ def apply_saved(cfg: Config, store) -> dict:
                 _set(cfg, k, coerce(k, v))
             except ValueError:
                 pass
+    i18n.set_language(cfg.ui.language)
     return defaults
 
 
 def update(cfg: Config, store, changes: dict, defaults: dict) -> list[str]:
     """Validate everything first, then apply. Returns the keys that changed."""
     clean = {k: coerce(k, v) for k, v in changes.items()}
+    for k in ("detection.mode", "detection.second_model"):       # can the newly chosen model run here?
+        v = clean.get(k)
+        if v and v != "auto" and v != _get(cfg, k):
+            why = models.problem(v, cfg.detection.model_path)
+            if why:
+                raise ValueError(why)
     saved = store.get_meta(META_KEY) or {}
     changed = []
     for k, v in clean.items():
@@ -145,6 +175,7 @@ def update(cfg: Config, store, changes: dict, defaults: dict) -> list[str]:
         else:
             saved[k] = v
     store.set_meta(META_KEY, saved)
+    i18n.set_language(cfg.ui.language)
     return changed
 
 
@@ -152,6 +183,7 @@ def reset(cfg: Config, store, defaults: dict) -> None:
     for k, v in defaults.items():
         _set(cfg, k, v)
     store.set_meta(META_KEY, {})
+    i18n.set_language(cfg.ui.language)
 
 
 def disk_usage(cfg: Config, store) -> dict:

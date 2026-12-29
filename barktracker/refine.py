@@ -54,6 +54,8 @@ def refine_episode(store: Store, episode_id: int, classifier, identifier, thresh
     starts = [max(0, F.frame_to_sample(a["onset"])) for a in attacks]
 
     # ---- pass 1: score every attack on its own
+    # Frame-wise models score the whole clip once, every 40 ms, and each attack takes the frames it covers.
+    track = classifier.track(x) if getattr(classifier, "frame_wise", False) else None
     cands = []
     for idx, a in enumerate(attacks):
         on = starts[idx]
@@ -72,6 +74,13 @@ def refine_episode(store: Store, episode_id: int, classifier, identifier, thresh
                             if starts[k] > on + int(0.1 * F.SR) and attacks[k]["peak_db"] >= a["peak_db"] - 6.0),
                            len(x))
         tail = min(len(x), end + int(0.35 * F.SR), strong_next - int(0.02 * F.SR))
+        if track is not None:
+            k0 = max(0, (on - int(0.05 * F.SR)) // classifier.STEP)
+            k1 = max(k0 + 2, min(tail, on + int(0.5 * F.SR)) // classifier.STEP + 1)
+            cands.append({"a": a, "on": on, "end": end, "rise": a["peak_db"] - a["floor"], "peak_db": a["peak_db"],
+                          "prob": float(track[0][k0:k1].max(initial=0.0)),
+                          "dogness": float(track[1][k0:k1].max(initial=0.0))})
+            continue
         iso = F.isolate(x, on, max(end, tail), pad_before=lead / F.SR, pad_after=0.0)
         prob = dogness = 0.0
         for pre in OFFSETS:                 # the model is sensitive to where the bark sits in its window
@@ -206,5 +215,5 @@ def refine_episode(store: Store, episode_id: int, classifier, identifier, thresh
     store.update_episode_span(episode_id, start, end, len(rows),
                               max(r["peak_db"] or -120 for r in rows), max(r["prob"] for r in rows))
     store.refresh_episode_flags(episode_id)
-    store.set_episode(episode_id, refined=1)
+    store.set_episode(episode_id, refined=1, model=getattr(classifier, "id", None))
     return {"before": len(old), "after": len(rows), "labels_carried": sum(1 for nb in found if "label" in nb)}

@@ -10,6 +10,8 @@ from typing import Any, Iterable
 
 import numpy as np
 
+from .i18n import t
+
 NOT_BARK = 0  # sentinel dog id meaning "this was not a bark"
 UNKNOWN = -1  # label meaning "a bark, but I can't tell which dog": no dog is credited and the
               # identifier neither learns from it nor overrides it
@@ -39,7 +41,8 @@ CREATE TABLE IF NOT EXISTS episodes (
     reviewed INTEGER NOT NULL DEFAULT 0,
     false_positive INTEGER NOT NULL DEFAULT 0,
     note TEXT DEFAULT '',
-    refined INTEGER NOT NULL DEFAULT 0
+    refined INTEGER NOT NULL DEFAULT 0,
+    model TEXT
 );
 CREATE INDEX IF NOT EXISTS ix_episodes_start ON episodes(start_ts);
 CREATE TABLE IF NOT EXISTS barks (
@@ -73,6 +76,8 @@ class Store:
             ecols = {r[1] for r in c.execute("PRAGMA table_info(episodes)")}
             if "refined" not in ecols:
                 c.execute("ALTER TABLE episodes ADD COLUMN refined INTEGER NOT NULL DEFAULT 0")
+            if "model" not in ecols:                 # which sound model the scores come from (NULL: YAMNet days)
+                c.execute("ALTER TABLE episodes ADD COLUMN model TEXT")
             cols = {r[1] for r in c.execute("PRAGMA table_info(dogs)")}
             for col in ("owner", "address", "description", "size", "breed"):   # migrate older databases
                 if col not in cols:
@@ -135,7 +140,7 @@ class Store:
                 address: str = "", description: str = "", size: str = "") -> dict:
         name = name.strip()
         if not name:
-            raise ValueError("name required")
+            raise ValueError(t("name required"))
         with self.tx() as c:
             n = c.execute("SELECT COUNT(*) FROM dogs").fetchone()[0]
             color = color or PALETTE[n % len(PALETTE)]
@@ -160,11 +165,12 @@ class Store:
             c.execute("DELETE FROM dogs WHERE id=?", (dog_id,))
 
     # -- episodes & barks ---------------------------------------------------
-    def create_episode(self, start_ts: float, clip_path: str | None, clip_start_ts: float | None) -> int:
+    def create_episode(self, start_ts: float, clip_path: str | None, clip_start_ts: float | None,
+                       model: str | None = None) -> int:
         with self.tx() as c:
             cur = c.execute(
-                "INSERT INTO episodes(start_ts, end_ts, clip_path, clip_start_ts) VALUES (?,?,?,?)",
-                (start_ts, start_ts, clip_path, clip_start_ts))
+                "INSERT INTO episodes(start_ts, end_ts, clip_path, clip_start_ts, model) VALUES (?,?,?,?,?)",
+                (start_ts, start_ts, clip_path, clip_start_ts, model))
             return cur.lastrowid
 
     def add_bark(self, episode_id: int, ts: float, duration: float, prob: float, peak_db: float,
@@ -206,6 +212,60 @@ class Store:
         with self.tx() as c:
             c.executemany("UPDATE barks SET label_dog_id=? WHERE id=?", [(dog_id, b) for b in bark_ids])
 
+    def label_snapshot(self, bark_ids: list[int]) -> dict:
+        """The labels of these barks and the reviewed / not-a-bark state of their clips, to put back later (undo)."""
+        ids = [int(i) for i in bark_ids]
+        if not ids:
+            return {"barks": [], "episodes": []}
+        marks = ",".join("?" * len(ids))
+        return {"barks": [[r["id"], r["label_dog_id"]] for r in
+                          self.q(f"SELECT id, label_dog_id FROM barks WHERE id IN ({marks})", ids)],
+                "episodes": [[r["id"], r["reviewed"], r["false_positive"]] for r in
+                             self.q("SELECT id, reviewed, false_positive FROM episodes WHERE id IN"
+                                    f" (SELECT episode_id FROM barks WHERE id IN ({marks}))", ids)]}
+
+    def bark_rows(self, bark_ids: list[int]) -> list[dict]:
+        """Whole bark rows (voice features as base64) so a removed bark can be put back with the same id."""
+        import base64
+        ids = [int(i) for i in bark_ids]
+        if not ids:
+            return []
+        rows = self.q(f"SELECT * FROM barks WHERE id IN ({','.join('?' * len(ids))})", ids)
+        for r in rows:
+            r["features"] = base64.b64encode(r["features"]).decode() if r["features"] is not None else None
+        return rows
+
+    def recompute_episode(self, episode_id: int) -> None:
+        """Span, count, loudness and flags of a clip from the barks it has now."""
+        rows = self.barks_for(episode_id)
+        if not rows:
+            return
+        counted = [r for r in rows if r["dog_id"] != NOT_BARK] or rows
+        self.update_episode_span(episode_id, min(r["ts"] for r in counted), max(r["ts"] + r["duration"] for r in counted),
+                                 len(rows), max(r["peak_db"] or -120 for r in rows), max(r["prob"] for r in rows))
+        self.refresh_episode_flags(episode_id)
+
+    def restore_labels(self, snap: dict) -> set[int]:
+        """Put labels back; also remove barks that were added since (snap["gone"]) and re-insert removed ones
+        (snap["rows"]). Returns the clips whose barks changed, for the caller to recompute."""
+        import base64
+        gone, rows = [int(i) for i in snap.get("gone") or []], snap.get("rows") or []
+        eps = {r["episode_id"] for r in self.q(f"SELECT episode_id FROM barks WHERE id IN ({','.join('?' * len(gone))})", gone)} if gone else set()
+        eps |= {int(r["episode_id"]) for r in rows}
+        with self.tx() as c:
+            if gone:
+                c.executemany("DELETE FROM barks WHERE id=?", [(i,) for i in gone])
+            for r in rows:
+                c.execute("INSERT OR REPLACE INTO barks(id, episode_id, ts, duration, prob, peak_db, features, pred_dog_id,"
+                          " pred_conf, label_dog_id) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                          (r["id"], r["episode_id"], r["ts"], r["duration"], r["prob"], r["peak_db"],
+                           base64.b64decode(r["features"]) if r.get("features") else None,
+                           r.get("pred_dog_id"), r.get("pred_conf"), r.get("label_dog_id")))
+            c.executemany("UPDATE barks SET label_dog_id=? WHERE id=?", [(lab, i) for i, lab in snap["barks"]])
+            c.executemany("UPDATE episodes SET reviewed=?, false_positive=? WHERE id=?",
+                          [(r, f, i) for i, r, f in snap["episodes"]])
+        return eps
+
     def label_episode(self, episode_id: int, dog_id: int | None) -> None:
         with self.tx() as c:
             c.execute("UPDATE barks SET label_dog_id=? WHERE episode_id=?", (dog_id, episode_id))
@@ -222,7 +282,7 @@ class Store:
             c.execute("UPDATE episodes SET false_positive=? WHERE id=?", (1 if fp else 0, episode_id))
 
     def set_episode(self, episode_id: int, **fields) -> None:
-        allowed = {k: v for k, v in fields.items() if k in ("reviewed", "note", "false_positive", "refined")}
+        allowed = {k: v for k, v in fields.items() if k in ("reviewed", "note", "false_positive", "refined", "model")}
         if allowed:
             with self.tx() as c:
                 sets = ", ".join(f"{k}=?" for k in allowed)

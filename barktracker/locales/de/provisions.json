@@ -1,0 +1,15 @@
+{
+ "More provisions": "Weitere Vorschriften",
+ "Further laws or ordinances the report cites after the one above, each with its wording and a link. Line breaks are kept.": "Weitere Gesetze oder Verordnungen, die der Bericht nach der obigen nennt, jeweils mit Wortlaut und Link. Zeilenumbrüche bleiben erhalten.",
+ "Law or ordinance, with section": "Gesetz oder Verordnung, mit Paragraf",
+ "Title": "Titel",
+ "Wording of the provision": "Wortlaut der Vorschrift",
+ "Wording": "Wortlaut",
+ "+ Add a provision": "+ Vorschrift hinzufügen",
+ "Ordinances": "Vorschriften",
+ "Barking was recorded on <strong>1 day</strong>, {first}. The following stood out:": "Bellen wurde an <strong>1 Tag</strong> aufgezeichnet, am {first}. Dabei kam es zu folgenden Auffälligkeiten:",
+ "Barking was recorded on <strong>{days} of {span} days</strong> in the period from {first} to {last}. The following stood out:": "Bellen wurde an <strong>{days} von {span} Tagen</strong> im Zeitraum vom {first} bis {last} aufgezeichnet. Dabei kam es zu folgenden Auffälligkeiten:",
+ "The provisions must be a list": "Die Vorschriften müssen als Liste übergeben werden",
+ "Open": "Öffnen",
+ "Edit": "Bearbeiten"
+}

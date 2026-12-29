@@ -29,24 +29,26 @@ function toast(msg) {
   clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove("show"), 2200);
 }
 function fmtDur(s) {
-  if (s > 0 && s < 1) return "under 1 s";
+  if (s > 0 && s < 1) return t("under 1 s");
   s = Math.max(0, Math.round(s));
-  if (s < 60) return `${s} s`;
+  if (s < 60) return t("{s} s", { s });
   const m = Math.floor(s / 60), r = s % 60;
-  if (m < 60) return r ? `${m} min ${r} s` : `${m} min`;
+  if (m < 60) return r ? t("{m} min {r} s", { m, r }) : t("{m} min", { m });
   const hh = Math.floor(m / 60), mm = m % 60;
-  return mm ? `${hh} h ${mm} min` : `${hh} h`;
+  return mm ? t("{h} h {m} min", { h: hh, m: mm }) : t("{h} h", { h: hh });
 }
 function fmtMinutes(s) {
-  if (s < 90) return `${Math.round(s)} seconds`;
+  if (s < 90) return t("{n} seconds", { n: Math.round(s) });
   const m = s / 60;
-  if (m < 90) return `${Math.round(m)} minute${Math.round(m) === 1 ? "" : "s"}`;
-  return `${(m / 60).toFixed(1)} hours`;
+  if (m < 90) return Math.round(m) === 1 ? t("1 minute") : t("{n} minutes", { n: Math.round(m) });
+  return t("{n} hours", { n: fmtDec(m / 60) });
 }
+// a number with decimals in the active language (German writes a comma)
+function fmtDec(x, digits = 1) { const s = x.toFixed(digits); return LANG === "de" ? s.replace(".", ",") : s; }
 const timeOpts = () => (S.tz ? { timeZone: S.tz } : {});
-const fmtTime = (ts) => new Date(ts * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", ...timeOpts() });
-const fmtTimeS = (ts) => new Date(ts * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit", ...timeOpts() });
-const fmtDay = (ts) => new Date(ts * 1000).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric", ...timeOpts() });
+const fmtTime = (ts) => new Date(ts * 1000).toLocaleTimeString(LOCALE, { hour: "numeric", minute: "2-digit", ...timeOpts() });
+const fmtTimeS = (ts) => new Date(ts * 1000).toLocaleTimeString(LOCALE, { hour: "numeric", minute: "2-digit", second: "2-digit", ...timeOpts() });
+const fmtDay = (ts) => new Date(ts * 1000).toLocaleDateString(LOCALE, { weekday: "short", month: "short", day: "numeric", ...timeOpts() });
 function isoToday() {
   const p = new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit", ...timeOpts() }).format(new Date());
   return p;
@@ -55,11 +57,11 @@ function shiftIso(iso, days) {
   const d = new Date(iso + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + days); return d.toISOString().slice(0, 10);
 }
 function prettyIso(iso) {
-  if (iso === isoToday()) return "Today";
-  if (iso === shiftIso(isoToday(), -1)) return "Yesterday";
-  return new Date(iso + "T12:00:00Z").toLocaleDateString([], { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
+  if (iso === isoToday()) return t("Today");
+  if (iso === shiftIso(isoToday(), -1)) return t("Yesterday");
+  return new Date(iso + "T12:00:00Z").toLocaleDateString(LOCALE, { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
 }
-function dogName(k) { if (k === "u" || k == null) return "Unidentified"; return S.dogs[k]?.name ?? "Unknown dog"; }
+function dogName(k) { if (k === "u" || k == null) return t("Unidentified"); return S.dogs[k]?.name ?? t("Unknown dog"); }
 function dogColor(k) { if (k === "u" || k == null) return UNKNOWN; return S.dogs[k]?.color ?? UNKNOWN; }
 function dominant(dogs) {
   let best = null, n = -1;
@@ -68,23 +70,24 @@ function dominant(dogs) {
 }
 function dogTags(dogs, match) {
   const e = Object.entries(dogs || {}).sort((a, b) => b[1] - a[1]);
-  if (!e.length) return `<span class="tag">No dog</span>`;
-  return e.map(([k, n]) => `<span class="tag" style="--c:${dogColor(k)}"><i></i>${esc(dogName(k))} ×${n}${match && match[k] != null ? ` <span class="match" title="Matched automatically, ${Math.round(match[k] * 100)}% sure it's ${esc(dogName(k))}">${Math.round(match[k] * 100)}% match</span>` : ""}</span>`).join("");
+  if (!e.length) return `<span class="tag">${t("No dog")}</span>`;
+  return e.map(([k, n]) => `<span class="tag" style="--c:${dogColor(k)}"><i></i>${esc(dogName(k))} ×${n}${match && match[k] != null ? ` <span class="match" title="${esc(t("Matched automatically, {pct}% sure it's {dog}", { pct: Math.round(match[k] * 100), dog: dogName(k) }))}">${t("{pct}% match", { pct: Math.round(match[k] * 100) })}</span>` : ""}</span>`).join("");
 }
 function confPill(p, fp) {
   if (p == null) return "";
   const pct = Math.round(p * 100);
   const lvl = pct >= 70 ? "hi" : pct >= 45 ? "mid" : "lo";
-  return `<span class="conf conf-${lvl}" title="${fp ? "Before it was marked “Not a bark”, the" : "The"} detector was ${pct}% sure this is barking">${pct}% bark</span>`;
+  return `<span class="conf conf-${lvl}" title="${fp ? t("Before it was marked “Not a bark”, the detector was {pct}% sure this is barking", { pct }) : t("The detector was {pct}% sure this is barking", { pct })}">${t("{pct}% bark", { pct })}</span>`;
 }
 const MARK = {
-  auto: ["Auto", "Found, and matched to a dog if possible, automatically. Nobody has checked it yet."],
-  manual: ["Manual", "You labelled the barks or reviewed this clip."],
-  mixed: ["Partly manual", "You labelled some of the barks; the rest were matched automatically."],
+  auto: [t("Auto"), t("Found, and matched to a dog if possible, automatically. Nobody has checked it yet.")],
+  manual: [t("Manual"), t("You labelled the barks or reviewed this clip.")],
+  mixed: [t("Partly manual"), t("You labelled some of the barks; the rest were matched automatically.")],
 };
+const MARK_ICON = { auto: "", manual: "✓ ", mixed: "◐ " };
 function markBadge(m) {
   if (!MARK[m]) return "";
-  return `<span class="mark mark-${m}" title="${MARK[m][1]}">${m === "auto" ? "Auto" : m === "manual" ? "✓ Manual" : "◐ Partly manual"}</span>`;
+  return `<span class="mark mark-${m}" title="${MARK[m][1]}">${MARK_ICON[m]}${MARK[m][0]}</span>`;
 }
 
 // --- which dogs the overview shows (kept per browser)
@@ -104,7 +107,7 @@ function households() {
   for (const d of Object.values(S.dogs)) {
     const addr = (d.address || "").trim(), owner = (d.owner || "").trim();
     const key = (addr || owner).toLowerCase() || `dog:${d.id}`;
-    if (!m.has(key)) m.set(key, { label: addr || owner || d.name, sub: addr && owner ? owner : addr || owner ? "" : "no household set", dogs: [] });
+    if (!m.has(key)) m.set(key, { label: addr || owner || d.name, sub: addr && owner ? owner : addr || owner ? "" : t("no household set"), dogs: [] });
     m.get(key).dogs.push(String(d.id));
   }
   return [...m.values()];
@@ -115,7 +118,7 @@ function dogsQS() {
 function filterLabel() {
   if (!S.dogFilter?.size) return "";
   const names = [...S.dogFilter].map(dogName);
-  return names.length <= 2 ? names.join(" and ") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+  return names.length === 1 ? names[0] : t("{a} and {b}", { a: names.slice(0, -1).join(", "), b: names[names.length - 1] });
 }
 function dogFilterBar() {
   const dogs = Object.values(S.dogs);
@@ -127,13 +130,13 @@ function dogFilterBar() {
   };
   const chips = S.filterBy === "households"
     ? households().map((h) => chip(h.dogs, h.label, h.sub || h.dogs.map(dogName).join(", "), null))
-    : dogs.map((d) => chip([String(d.id)], d.name, "", d.color)).concat(chip(["u"], "Unidentified", "", UNKNOWN));
-  return `<div class="dogfilter" role="group" aria-label="Show barking from">
-    <span class="seg" role="radiogroup" aria-label="Pick by">
-      <button type="button" role="radio" data-by="dogs" aria-checked="${S.filterBy === "dogs"}">Dogs</button>
-      <button type="button" role="radio" data-by="households" aria-checked="${S.filterBy === "households"}">Households</button>
+    : dogs.map((d) => chip([String(d.id)], d.name, "", d.color)).concat(chip(["u"], t("Unidentified"), "", UNKNOWN));
+  return `<div class="dogfilter" role="group" aria-label="${t("Show barking from")}">
+    <span class="seg" role="radiogroup" aria-label="${t("Pick by")}">
+      <button type="button" role="radio" data-by="dogs" aria-checked="${S.filterBy === "dogs"}">${t("Dogs")}</button>
+      <button type="button" role="radio" data-by="households" aria-checked="${S.filterBy === "households"}">${t("Households")}</button>
     </span>
-    <button type="button" class="chip" data-keys="" aria-pressed="${!sel.size}">Everyone</button>
+    <button type="button" class="chip" data-keys="" aria-pressed="${!sel.size}">${t("Everyone")}</button>
     ${chips.join("")}
   </div>`;
 }
@@ -162,9 +165,9 @@ let playingBtn = null;
 const ICON_PLAY = '<svg viewBox="0 0 12 12"><path d="M2 1l9 5-9 5z"/></svg>';
 const ICON_PAUSE = '<svg viewBox="0 0 12 12"><path d="M2 1h3v10H2zM7 1h3v10H7z"/></svg>';
 function playBtn(id) {
-  return `<button class="play" data-play="${id}" aria-label="Play clip">${ICON_PLAY}</button>`;
+  return `<button class="play" data-play="${id}" aria-label="${t("Play clip")}">${ICON_PLAY}</button>`;
 }
-function resetBtn() { if (playingBtn) { playingBtn.classList.remove("playing"); playingBtn.innerHTML = ICON_PLAY; playingBtn.setAttribute("aria-label", "Play clip"); playingBtn = null; } }
+function resetBtn() { if (playingBtn) { playingBtn.classList.remove("playing"); playingBtn.innerHTML = ICON_PLAY; playingBtn.setAttribute("aria-label", t("Play clip")); playingBtn = null; } }
 player.addEventListener("ended", resetBtn);
 document.addEventListener("click", (ev) => {
   const b = ev.target.closest("[data-play]");
@@ -173,8 +176,8 @@ document.addEventListener("click", (ev) => {
   if (playingBtn === b) { player.pause(); resetBtn(); return; }
   resetBtn();
   player.src = `/api/episodes/${b.dataset.play}/audio`;
-  player.play().catch(() => toast("This clip couldn't be played"));
-  playingBtn = b; b.classList.add("playing"); b.innerHTML = ICON_PAUSE; b.setAttribute("aria-label", "Pause clip");
+  player.play().catch(() => toast(t("This clip couldn't be played")));
+  playingBtn = b; b.classList.add("playing"); b.innerHTML = ICON_PAUSE; b.setAttribute("aria-label", t("Pause clip"));
 });
 
 const LUT = (() => {
@@ -189,11 +192,12 @@ const LUT = (() => {
 })();
 
 function fmtClock(s) { s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60; return h ? `${h}:${String(m).padStart(2, "0")}:${String(x).padStart(2, "0")}` : `${m}:${String(x).padStart(2, "0")}`; }
-function shortDate(iso) { return new Date(iso + "T12:00:00Z").toLocaleDateString([], { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" }); }
-function longDate(iso) { return new Date(iso + "T12:00:00Z").toLocaleDateString([], { weekday: "short", year: "numeric", month: "short", day: "numeric", timeZone: "UTC" }); }
-const hourName = (h) => { h = ((h % 24) + 24) % 24; return h === 0 ? "12 AM" : h === 12 ? "12 PM" : h > 12 ? `${h - 12} PM` : `${h} AM`; };
-const clock12 = (hhmm) => { const [h, m] = String(hhmm).split(":").map(Number); const t = hourName(h); return m ? t.replace(" ", `:${String(m).padStart(2, "0")} `) : t; };
-const DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+function shortDate(iso) { return new Date(iso + "T12:00:00Z").toLocaleDateString(LOCALE, { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" }); }
+function longDate(iso) { return new Date(iso + "T12:00:00Z").toLocaleDateString(LOCALE, { weekday: "short", year: "numeric", month: "short", day: "numeric", timeZone: "UTC" }); }
+const hourName = (h) => { h = ((h % 24) + 24) % 24; if (LANG !== "en") return t("{h} o'clock", { h }); return h === 0 ? "12 AM" : h === 12 ? "12 PM" : h > 12 ? `${h - 12} PM` : `${h} AM`; };
+const clock12 = (hhmm) => { const [h, m] = String(hhmm).split(":").map(Number); const hn = hourName(h); return m ? hn.replace(" ", `:${String(m).padStart(2, "0")} `) : hn; };
+const DAY_NAMES = [t("Monday"), t("Tuesday"), t("Wednesday"), t("Thursday"), t("Friday"), t("Saturday"), t("Sunday")];
+const DAY_PLURALS = [t("Mondays"), t("Tuesdays"), t("Wednesdays"), t("Thursdays"), t("Fridays"), t("Saturdays"), t("Sundays")];
 
 const PAGES = {};                    // name -> render function (registered by each page file)
 const NAV = ["dashboard", "clips", "report", "dogs", "tune", "settings"];
@@ -210,7 +214,7 @@ function cssVar(name, el = document.body) { return getComputedStyle(el).getPrope
 function resolveColor(c) { return c && c.startsWith("var(") ? cssVar(c.slice(4, -1)) : c; }
 
 // rule names for flags, from the report settings (cached; refreshed when they're saved)
-let RULE_LABELS = { sustained: "Sustained", quiet_hours: "Quiet hours", frequent: "Frequent day", habitual: "Habitual pattern" };
+let RULE_LABELS = { sustained: t("Sustained"), quiet_hours: t("Quiet hours"), frequent: t("Frequent day"), habitual: t("Habitual pattern") };
 function ruleLabel(id) { return RULE_LABELS[id] || id; }
 
 // ---------------------------------------------------------- status poll
@@ -262,7 +266,7 @@ window.addEventListener("hashchange", navigate);
 async function hearBarking(seconds = 30) {
   try {
     const r = await api("/api/missed", { method: "POST", body: { seconds } });
-    toastLink(`Saved the last ${seconds} s for review`, `#/tune/capture/${r.id}`, "Review");
+    toastLink(t("Saved the last {seconds} s for review", { seconds }), `#/tune/capture/${r.id}`, t("Review"));
     return r.id;
   } catch (e) { toast(e.message); return null; }
 }
@@ -301,7 +305,7 @@ const Beat = (() => {
   const KIND = { nap: "quiet", sit: "active", bark: "bark" };
   let media = { quiet: [], active: [], bark: [] }, shown = {}, lastBarks = null, prevState = "connecting";
   let live = { state: "connecting", mode: "nap", bands: [] }, failures = 0, es = null, pollTimer = null;
-  const WORDS = ["BARK", "BARK!", "Bark!", "BARK!!", "bark", "BARK"];
+  const WORDS = [t("BARK"), t("BARK!"), t("Bark!"), t("BARK!!"), LANG === "en" ? "bark" : "wuff", t("BARK")];
 
   // ---- pictures
   async function loadMedia() {
@@ -358,28 +362,29 @@ const Beat = (() => {
     failures = 0; live = l;
     const amb = l.ambient_db ?? l.level_db;
     const narrow = window.matchMedia("(max-width: 640px)").matches;
-    const bg = amb != null ? `${narrow ? "ambient" : "background noise"} ${Math.round(amb)} dBFS` : "";
+    const db = Math.round(amb);
+    const bg = amb != null ? (narrow ? t("ambient {db} dBFS", { db }) : t("background noise {db} dBFS", { db })) : "";
     if (l.error && l.state !== "barking") {
-      band.dataset.state = "error"; title.textContent = "Microphone problem"; sub.textContent = l.error; show("quiet");
+      band.dataset.state = "error"; title.textContent = t("Microphone problem"); sub.textContent = l.error; show("quiet");
     } else if (l.state === "off") {
-      band.dataset.state = "off"; title.textContent = "Not listening"; sub.textContent = "Started without a microphone"; show("quiet");
+      band.dataset.state = "off"; title.textContent = t("Not listening"); sub.textContent = t("Started without a microphone"); show("quiet");
     } else if (l.mode === "bark") {
-      band.dataset.state = "barking"; title.textContent = "Barking";
-      sub.textContent = l.episode_barks ? `${l.episode_barks} bark${l.episode_barks === 1 ? "" : "s"} so far` : "just now";
+      band.dataset.state = "barking"; title.textContent = t("Barking");
+      sub.textContent = l.episode_barks ? (l.episode_barks === 1 ? t("1 bark so far") : t("{n} barks so far", { n: l.episode_barks })) : t("just now");
       show("bark");
     } else if (l.mode === "sit") {
-      band.dataset.state = "awake"; title.textContent = l.noisy ? "Noisy" : "Listening";
-      sub.textContent = l.noisy ? `Sound but no barking, ${bg}` : `Daytime, ${bg}`;
+      band.dataset.state = "awake"; title.textContent = l.noisy ? t("Noisy") : t("Listening");
+      sub.textContent = l.noisy ? t("Sound but no barking, {bg}", { bg }) : t("Daytime, {bg}", { bg });
       show("active");
     } else {
-      band.dataset.state = "idle"; title.textContent = "Quiet";
-      sub.textContent = l.quiet_hours ? `Quiet hours, ${bg}` : `Calm daytime, ${bg}`;
+      band.dataset.state = "idle"; title.textContent = t("Quiet");
+      sub.textContent = l.quiet_hours ? t("Quiet hours, {bg}", { bg }) : t("Calm daytime, {bg}", { bg });
       show("quiet");
     }
     const h = l.heard && l.state !== "off" && !(l.error && l.state !== "barking") ? l.heard : null;
     if (heard) {
       heard.hidden = !h;
-      if (h) { heard.textContent = `Hearing ${h.text}`; heard.title = `The sound model is ${Math.round(h.score * 100)}% sure: “${h.label}”`; }
+      if (h) { heard.textContent = t("Hearing {text}", { text: h.text }); heard.title = t("The sound model is {pct}% sure: “{label}”", { pct: Math.round(h.score * 100), label: h.label }); }
     }
     tabState(l.mode === "bark" && l.state !== "off");
     const started = l.state === "barking" && prevState !== "barking";
@@ -390,7 +395,7 @@ const Beat = (() => {
   function lost() {
     if (++failures < 3) return;
     live = { ...live, state: "error", bands: [] };
-    band.dataset.state = "error"; title.textContent = "Can't reach the Pi"; sub.textContent = "Retrying…";
+    band.dataset.state = "error"; title.textContent = t("Can't reach the Pi"); sub.textContent = t("Retrying…");
     if (heard) heard.hidden = true;
   }
   function connect() {
@@ -529,8 +534,8 @@ const Beat = (() => {
       const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 50 50"><style>${style}</style><path fill-rule="evenodd" d="${LOGO_D}"/></svg>`;
       favicon.href = "data:image/svg+xml," + encodeURIComponent(svg);
     }
-    const t = barking ? "BarkTracker - Barking Detected" : "BarkTracker";
-    if (document.title !== t) document.title = t;
+    const ttl = barking ? t("BarkTracker - Barking Detected") : "BarkTracker";
+    if (document.title !== ttl) document.title = ttl;
   }
 
   function start() {
@@ -548,7 +553,7 @@ const Beat = (() => {
 // ------------------------------------------------------------- kiosk view
 // With two microphones, the bearing chart joins the full-screen view under the live band.
 PAGES.live = async () => {
-  view.innerHTML = `<a class="kiosk-exit btn" href="#/">Back to dashboard</a>`;
+  view.innerHTML = `<a class="kiosk-exit btn" href="#/">${t("Back to dashboard")}</a>`;
   let st;
   try { st = await api("/api/settings"); } catch (_) { return; }
   if (route.name !== "live" || !st.values["direction.enabled"] || typeof makePolar !== "function") return;

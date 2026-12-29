@@ -10,6 +10,8 @@ from __future__ import annotations
 import importlib
 from dataclasses import dataclass
 
+from .i18n import t
+
 META = "advanced"
 
 
@@ -55,8 +57,7 @@ TUNABLES = [
             "Lower trusts direction more when matching.", "pct"),
     Tunable("identify.DIR_UNKNOWN", "Direction", "Weight for dogs whose direction isn't known", "%", 0, 1, kind="pct"),
     Tunable("clockfix.JUMP_FIX", "Clock", "Fix times when the clock jumps more than", "s", 5, 3600,
-            "After a boot the clock can be minutes off until the time server answers; a bigger jump than "
-            "this shifts everything logged since the boot (and renames its clips)."),
+            "After a boot the clock can be minutes off until the time server answers; a bigger jump than this shifts everything logged since the boot (and renames its clips)."),
     Tunable("discover.LOOKBACK_DAYS", "Dogs you haven't named", "Look back", "days", 1, 365, kind="int"),
     Tunable("discover.MIN_GROUP", "Dogs you haven't named", "Smallest group", "barks", 3, 500, kind="int"),
     Tunable("discover.MIN_EPISODES", "Dogs you haven't named", "Heard in at least", "clips", 1, 100, kind="int"),
@@ -64,7 +65,7 @@ TUNABLES = [
     Tunable("discover.MAX_BARKS", "Dogs you haven't named", "Newest unidentified barks considered", "barks", 100, 20000,
             "More is slower on a Pi.", "int"),
 ]
-BY_KEY = {t.key: t for t in TUNABLES}
+BY_KEY = {x.key: x for x in TUNABLES}
 
 
 def _module(key: str):
@@ -87,22 +88,22 @@ _DEFAULTS: dict[str, float] = {}
 
 def defaults() -> dict:
     if not _DEFAULTS:
-        _DEFAULTS.update({t.key: _get(t.key) for t in TUNABLES})
+        _DEFAULTS.update({x.key: _get(x.key) for x in TUNABLES})
     return dict(_DEFAULTS)
 
 
 def coerce(key: str, value):
-    t = BY_KEY.get(key)
-    if t is None:
-        raise ValueError(f"{key} isn't adjustable")
+    tun = BY_KEY.get(key)
+    if tun is None:
+        raise ValueError(t("{key} isn't adjustable", key=key))
     try:
         v = float(value)
     except (TypeError, ValueError):
-        raise ValueError(f"{t.label} needs a number") from None
-    if not t.lo <= v <= t.hi:
-        shown = (lambda x: f"{x * 100:g}%") if t.kind == "pct" else (lambda x: f"{x:g}")
-        raise ValueError(f"{t.label} must be between {shown(t.lo)} and {shown(t.hi)}")
-    return int(round(v)) if t.kind == "int" else v
+        raise ValueError(t("{label} needs a number", label=t(tun.label))) from None
+    if not tun.lo <= v <= tun.hi:
+        shown = (lambda x: f"{x * 100:g}%") if tun.kind == "pct" else (lambda x: f"{x:g}")
+        raise ValueError(t("{label} must be between {lo} and {hi}", label=t(tun.label), lo=shown(tun.lo), hi=shown(tun.hi)))
+    return int(round(v)) if tun.kind == "int" else v
 
 
 def apply_saved(store) -> None:
@@ -117,9 +118,9 @@ def apply_saved(store) -> None:
 def view(store) -> dict:
     d = defaults()
     saved = store.get_meta(META) or {}
-    return {"items": [{"key": t.key, "group": t.group, "label": t.label, "unit": t.unit, "lo": t.lo, "hi": t.hi,
-                       "help": t.help, "kind": t.kind, "value": _get(t.key), "default": d[t.key],
-                       "changed": t.key in saved} for t in TUNABLES]}
+    return {"items": [{"key": x.key, "group": t(x.group), "label": t(x.label), "unit": t(x.unit) if x.unit else "",
+                       "lo": x.lo, "hi": x.hi, "help": t(x.help) if x.help else "", "kind": x.kind,
+                       "value": _get(x.key), "default": d[x.key], "changed": x.key in saved} for x in TUNABLES]}
 
 
 def update(store, changes: dict) -> dict:

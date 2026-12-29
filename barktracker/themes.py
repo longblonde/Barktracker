@@ -26,6 +26,8 @@ import shutil
 import zipfile
 from pathlib import Path
 
+from .i18n import t as _t
+
 META = "theme"
 
 COLOR_KEYS = {
@@ -119,36 +121,36 @@ def complete(t: dict) -> dict:
 
 def validate(t: dict) -> dict:
     if not isinstance(t, dict):
-        raise ValueError("A theme is a JSON object")
+        raise ValueError(_t("A theme is a JSON object"))
     name = str(t.get("name") or "").strip()[:40]
     if not name:
-        raise ValueError("Give the theme a name")
+        raise ValueError(_t("Give the theme a name"))
     out = {"name": name, "description": str(t.get("description") or "").strip()[:200]}
     mode = t.get("mode", "auto")
     if mode not in MODES:
-        raise ValueError("mode is auto, light or dark")
+        raise ValueError(_t("mode is auto, light or dark"))
     out["mode"] = mode
     out["colors"] = {}
     for scheme, vals in (t.get("colors") or {}).items():
         if scheme not in ("light", "dark") or not isinstance(vals, dict):
-            raise ValueError("colors has a light and/or a dark set")
+            raise ValueError(_t("colors has a light and/or a dark set"))
         clean = {}
         for k, v in vals.items():
             if k not in COLOR_KEYS:
                 continue                     # ignore colors this version doesn't use
             if not isinstance(v, str) or not HEX.fullmatch(v):
-                raise ValueError(f"{k} must look like #1d2833")
+                raise ValueError(_t("{key} must look like #1d2833", key=k))
             clean[k] = v.lower()
         out["colors"][scheme] = clean
     ac = t.get("alert_color", DEFAULT["alert_color"])
     if not isinstance(ac, str) or not HEX.fullmatch(ac):
-        raise ValueError("alert_color must look like #e8a800")
+        raise ValueError(_t("alert_color must look like #e8a800"))
     out["alert_color"] = ac.lower()
     r = t.get("radius", DEFAULT["radius"])
     try:
         out["radius"] = max(0, min(20, int(r)))
     except (TypeError, ValueError):
-        raise ValueError("radius is a number of pixels, 0 to 20") from None
+        raise ValueError(_t("radius is a number of pixels, 0 to 20")) from None
     b = t.get("behaviors") or {}
     out["behaviors"] = {"bark_words": bool(b.get("bark_words", True)), "tab_alert": bool(b.get("tab_alert", True)),
                         "motion": "reduced" if b.get("motion") == "reduced" else "full"}
@@ -160,7 +162,7 @@ def validate(t: dict) -> dict:
             "sound_note_min": max(0.3, min(0.99, float(lb.get("sound_note_min", d["sound_note_min"])))),
         }
     except (TypeError, ValueError):
-        raise ValueError("live_band sound_note_min must be a number") from None
+        raise ValueError(_t("live_band sound_note_min must be a number")) from None
     return out
 
 
@@ -204,7 +206,7 @@ def active(cfg, store) -> dict:
 def set_active(cfg, store, tid: str) -> dict:
     t = find(cfg, tid)
     if t is None:
-        raise ValueError("No such theme")
+        raise ValueError(_t("No such theme"))
     store.set_meta(META, tid)
     return t
 
@@ -213,7 +215,7 @@ def save(cfg, data: dict, tid: str | None = None) -> dict:
     """Create (tid None) or replace one of your themes. Built-in themes can't be overwritten."""
     t = validate(data)
     if tid and any(b["id"] == tid for b in BUILTIN):
-        raise ValueError("Built-in themes can't be changed; duplicate it first")
+        raise ValueError(_t("Built-in themes can't be changed; duplicate it first"))
     d = folder(cfg)
     d.mkdir(parents=True, exist_ok=True)
     if not tid:
@@ -224,17 +226,17 @@ def save(cfg, data: dict, tid: str | None = None) -> dict:
             n += 1
             tid = f"{base}-{n}"
     elif not re.fullmatch(r"[a-z0-9-]{1,48}", tid):
-        raise ValueError("Bad theme id")
+        raise ValueError(_t("Bad theme id"))
     (d / f"{tid}.json").write_text(json.dumps(t, indent=2))
     return complete({**t, "id": tid})
 
 
 def delete(cfg, store, tid: str) -> None:
     if any(b["id"] == tid for b in BUILTIN):
-        raise ValueError("Built-in themes can't be deleted")
+        raise ValueError(_t("Built-in themes can't be deleted"))
     p = folder(cfg) / f"{tid}.json"
     if not re.fullmatch(r"[a-z0-9-]{1,48}", tid) or not p.exists():
-        raise ValueError("No such theme")
+        raise ValueError(_t("No such theme"))
     p.unlink()
     clear_pictures(cfg, tid)
     if store.get_meta(META) == tid:
@@ -330,7 +332,7 @@ def picture_count(cfg, tid: str) -> int:
 def copy_pictures(cfg, tid: str, sources: dict[str, list[Path]]) -> int:
     """Put pictures into one of your themes (replacing any it had)."""
     if any(b["id"] == tid for b in BUILTIN):
-        raise ValueError("Built-in themes can't hold pictures; duplicate it first")
+        raise ValueError(_t("Built-in themes can't hold pictures; duplicate it first"))
     clear_pictures(cfg, tid)
     n = 0
     for k, files in sources.items():
@@ -365,22 +367,22 @@ def import_pack(cfg, data: bytes) -> dict:
         try:
             return save(cfg, json.loads(data.decode("utf-8")))
         except (UnicodeDecodeError, json.JSONDecodeError):
-            raise ValueError("That file isn't a theme (.json or .zip)") from None
+            raise ValueError(_t("That file isn't a theme (.json or .zip)")) from None
     if len(data) > MAX_PACK:
-        raise ValueError("Theme packs must be under 200 MB")
+        raise ValueError(_t("Theme packs must be under 200 MB"))
     try:
         z = zipfile.ZipFile(io.BytesIO(data))
     except zipfile.BadZipFile:
-        raise ValueError("That .zip couldn't be opened") from None
+        raise ValueError(_t("That .zip couldn't be opened")) from None
     names = z.namelist()
     meta = next((n for n in names if n.rsplit("/", 1)[-1] == "theme.json"), None)
     if not meta:
-        raise ValueError("The .zip has no theme.json")
+        raise ValueError(_t("The .zip has no theme.json"))
     prefix = meta[: -len("theme.json")]               # packs zipped with or without a top folder
     try:
         t = save(cfg, json.loads(z.read(meta).decode("utf-8")))
     except (UnicodeDecodeError, json.JSONDecodeError):
-        raise ValueError("theme.json in the .zip isn't valid JSON") from None
+        raise ValueError(_t("theme.json in the .zip isn't valid JSON")) from None
     for info in z.infolist():
         if info.is_dir() or not info.filename.startswith(prefix):
             continue

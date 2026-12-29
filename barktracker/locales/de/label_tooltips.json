@@ -1,0 +1,5 @@
+{
+ "Counts as barking by {name} that you confirmed (also in reports limited to confirmed barks) and teaches the Pi this dog's voice.": "Zählt als von dir bestätigtes Bellen von {name} (auch in Berichten nur mit bestätigten Bellen) und trainiert die Stimmerkennung dieses Hundes.",
+ "Leaves the clip out of stats and reports, and similar sounds are ignored from now on and no longer logged.": "Der Clip fällt aus Statistik und Bericht, und ähnliche Geräusche werden künftig aussortiert und gar nicht mehr protokolliert.",
+ "The barks count as automatically recognized again, “Not a bark” is lifted, and the Pi relearns without these examples.": "Die Bellen gelten wieder als automatisch erkannt, „Kein Bellen“ wird aufgehoben und der Pi lernt ohne diese Beispiele neu."
+}

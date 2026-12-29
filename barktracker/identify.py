@@ -16,8 +16,9 @@ log = logging.getLogger(__name__)
 
 
 class DogIdentifier:
-    def __init__(self, k: int = 7, min_labels: int = 3, min_conf: float = 0.55):
+    def __init__(self, k: int = 7, min_labels: int = 3, min_conf: float = 0.55, min_conf_not_bark: float | None = None):
         self.k, self.min_labels, self.min_conf = k, min_labels, min_conf
+        self.min_conf_nb = min_conf if min_conf_not_bark is None else min_conf_not_bark
         self._lock = threading.Lock()
         self.X: np.ndarray | None = None
         self.y: np.ndarray | None = None
@@ -108,7 +109,8 @@ class DogIdentifier:
                 conf = votes[best] / sum(votes.values())
                 if d[i, idx[0]] > self.radius:
                     conf *= 0.5  # unlike anything labelled so far
-                out.append((best if conf >= self.min_conf else None, round(float(conf), 3)))
+                need = self.min_conf_nb if best == NOT_BARK else self.min_conf
+                out.append((best if conf >= need else None, round(float(conf), 3)))
             return out
 
     def predict_one(self, feat: np.ndarray) -> tuple[int | None, float]:

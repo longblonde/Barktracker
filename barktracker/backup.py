@@ -40,6 +40,7 @@ from pathlib import Path
 
 from . import __version__
 from .config import Config
+from .i18n import t
 
 log = logging.getLogger(__name__)
 
@@ -111,14 +112,14 @@ def _check_db(path: Path) -> dict:
     try:
         c = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
     except sqlite3.Error as e:
-        raise BackupError(f"{path.name} can't be opened: {e}") from None
+        raise BackupError(t("{name} can't be opened: {err}", name=path.name, err=e)) from None
     try:
         tables = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         if not REQUIRED_TABLES <= tables:
-            raise BackupError(f"{path.name} is not a Barktracker database")
+            raise BackupError(t("{name} is not a Barktracker database", name=path.name))
         ok = c.execute("PRAGMA quick_check").fetchone()[0]
         if ok != "ok":
-            raise BackupError(f"{path.name} is damaged ({ok})")
+            raise BackupError(t("{name} is damaged ({detail})", name=path.name, detail=ok))
         one = lambda sql: c.execute(sql).fetchone()[0]   # noqa: E731
         meta = {k: json.loads(v) for k, v in c.execute("SELECT key, value FROM meta")}
         return {
@@ -132,7 +133,7 @@ def _check_db(path: Path) -> dict:
             "install_id": meta.get(INSTALL_KEY),
         }
     except sqlite3.DatabaseError as e:
-        raise BackupError(f"{path.name} is damaged: {e}") from None
+        raise BackupError(t("{name} is damaged: {err}", name=path.name, err=e)) from None
     finally:
         c.close()
 
@@ -207,30 +208,30 @@ def eject(path: str) -> dict:
     import subprocess
     p = Path(path).expanduser()
     if not os.path.ismount(p):
-        return {"ok": True, "reason": "The drive isn't mounted; it's safe to unplug."}
+        return {"ok": True, "reason": t("The drive isn't mounted; it's safe to unplug.")}
     os.sync()
     try:
         r = subprocess.run(["umount", str(p)], capture_output=True, text=True, timeout=30)
     except (OSError, subprocess.SubprocessError) as e:
         return {"ok": False, "reason": str(e)}
     if r.returncode:
-        return {"ok": False, "reason": (r.stderr or r.stdout).strip() or "umount failed"}
-    return {"ok": True, "reason": "Safe to unplug. Plug it back in and the next backup mounts it again."}
+        return {"ok": False, "reason": (r.stderr or r.stdout).strip() or t("umount failed")}
+    return {"ok": True, "reason": t("Safe to unplug. Plug it back in and the next backup mounts it again.")}
 
 
 def check_target(cfg: Config, path: str | None, mount: bool = False) -> dict:
     """Is this folder usable for backups? Never raises; returns ok + a plain-language reason."""
     if not path:
-        return {"ok": False, "reason": "No backup folder set."}
+        return {"ok": False, "reason": t("No backup folder set.")}
     p = Path(path).expanduser()
     try:
         exists = p.is_dir()
         if exists:
             os.listdir(p)                 # wakes an x-systemd.automount drive
     except OSError as e:
-        return {"ok": False, "reason": f"Can't open {p}: {e.strerror or e}"}
+        return {"ok": False, "reason": t("Can't open {path}: {err}", path=p, err=e.strerror or e)}
     if not exists:
-        return {"ok": False, "reason": f"{p} doesn't exist. Is the USB drive plugged in and mounted?"}
+        return {"ok": False, "reason": t("{path} doesn't exist. Is the USB drive plugged in and mounted?", path=p)}
     try:
         same = os.stat(p).st_dev == os.stat(cfg.data_path).st_dev
     except OSError:
@@ -240,14 +241,11 @@ def check_target(cfg: Config, path: str | None, mount: bool = False) -> dict:
     if same and not cfg.backup.allow_same_disk:
         if _in_fstab(p):
             return {"ok": False, "same_disk": True, "unmounted": True,
-                    "reason": "The backup drive isn't mounted. Plug it in; it's mounted again at the next backup "
-                              "(or press Check or Back up now)."}
+                    "reason": t("The backup drive isn't mounted. Plug it in; it's mounted again at the next backup (or press Check or Back up now).")}
         return {"ok": False, "same_disk": True,
-                "reason": f"{p} is on the same disk as the Pi's data (the SD card). That usually means the USB "
-                          "drive isn't mounted there. Plug it in and mount it, or pick its folder from the list."}
+                "reason": t("{path} is on the same disk as the Pi's data (the SD card). That usually means the USB drive isn't mounted there. Plug it in and mount it, or pick its folder from the list.", path=p)}
     if not os.access(p, os.W_OK):
-        return {"ok": False, "reason": f"Barktracker can't write to {p}. See the README for mounting the drive "
-                                       "so the barktracker user owns it."}
+        return {"ok": False, "reason": t("Barktracker can't write to {path}. See the README for mounting the drive so the barktracker user owns it.", path=p)}
     du = shutil.disk_usage(p)
     return {"ok": True, "same_disk": same, "free_mb": du.free // 2**20, "total_mb": du.total // 2**20}
 
@@ -278,7 +276,7 @@ class Backup:
     def status(self) -> dict:
         b = self.cfg.backup
         st = self.store.get_meta(STATUS_KEY) or {}
-        target = check_target(self.cfg, b.path) if b.path else {"ok": False, "reason": "No backup folder set."}
+        target = check_target(self.cfg, b.path) if b.path else {"ok": False, "reason": t("No backup folder set.")}
         snaps = []
         if b.path and target.get("ok"):
             root = backup_root(b.path)
@@ -312,10 +310,10 @@ class Backup:
     # run ---------------------------------------------------------------------------------
     def run(self, reason: str = "scheduled") -> dict:
         if not self.lock.acquire(blocking=False):
-            raise BackupError("A backup is already running")
+            raise BackupError(t("A backup is already running"))
         t0 = time.time()
         try:
-            self.progress = {"step": "checking the drive", "started": t0}
+            self.progress = {"step": t("checking the drive"), "started": t0}
             out = self._run()
             out["seconds"] = round(time.time() - t0, 1)
             self._save_status(last_ok=time.time(), last_try=time.time(), last_error=None, last_reason=reason,
@@ -349,12 +347,12 @@ class Backup:
                 other = None
             if other and other != me:
                 raise BackupError(
-                    f"{root} holds a backup from another Barktracker install ({json.loads(man_path.read_text()).get('hostname', 'another Pi')}). "
-                    "To bring that data here, use Restore. To keep both, choose a different backup folder.")
+                    t("{root} holds a backup from another Barktracker install ({host}). To bring that data here, use Restore. To keep both, choose a different backup folder.",
+                      root=root, host=json.loads(man_path.read_text()).get("hostname", t("another Pi"))))
         root.mkdir(parents=True, exist_ok=True)
 
         # 1. database snapshot (SQLite online backup: consistent while the detector keeps writing)
-        self.progress["step"] = "saving the database"
+        self.progress["step"] = t("saving the database")
         dbdir = root / "db"
         dbdir.mkdir(exist_ok=True)
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
@@ -384,7 +382,7 @@ class Backup:
         copied = removed = skipped = 0
         copied_mb = 0.0
         if b.include_clips:
-            self.progress["step"] = "copying recordings"
+            self.progress["step"] = t("copying recordings")
             local = _tree_files(cfg.clips_path, "*.wav")
             remote = _tree_files(root / "clips", "*.wav")
             referenced = {_rel_clip(r["clip_path"]) for r in
@@ -393,8 +391,8 @@ class Backup:
             need = sum(f.stat().st_size for _, f in todo)
             free = shutil.disk_usage(root).free
             if need > free - 50 * 2**20:
-                raise BackupError(f"Not enough room on the drive: recordings need {need / 2**30:.1f} GB more, "
-                                  f"{free / 2**30:.1f} GB free.")
+                raise BackupError(t("Not enough room on the drive: recordings need {need} GB more, {free} GB free.",
+                                    need=f"{need / 2**30:.1f}", free=f"{free / 2**30:.1f}"))
             self.progress.update(total=len(todo), done=0)
             for i, (k, f) in enumerate(todo, 1):
                 try:
@@ -413,7 +411,7 @@ class Backup:
                     d.rmdir()
 
         # 3. pictures and config
-        self.progress["step"] = "copying pictures and settings"
+        self.progress["step"] = t("copying pictures and settings")
         for src, sub in ((cfg.media_path, "media"), (cfg.data_path / "themes", "themes")):
             if not src.exists():
                 continue
@@ -448,15 +446,15 @@ class Backup:
     def stage_restore(self, src: str, snapshot: str | None = None, include_clips: bool = True) -> dict:
         """Copy a backup into this install's data folder; it takes effect at the next start."""
         if self.lock.locked():
-            raise BackupError("A backup is running; try again when it finishes")
+            raise BackupError(t("A backup is running; try again when it finishes"))
         info = inspect(src)
         root = Path(info["root"])
         name = snapshot or info["snapshots"][0]["name"]
         if name not in {s["name"] for s in info["snapshots"]}:
-            raise BackupError(f"No snapshot called {name}")
+            raise BackupError(t("No snapshot called {name}", name=name))
         snap = root / "db" / name
         with self.lock:
-            self.restore_progress = {"step": "checking the snapshot", "done": 0, "total": 0}
+            self.restore_progress = {"step": t("checking the snapshot"), "done": 0, "total": 0}
             try:
                 counts = _check_db(snap)
                 data = self.cfg.data_path
@@ -467,25 +465,25 @@ class Backup:
                     todo = [(k, f) for k, f in files.items() if not _same(f, self.cfg.clips_path / k)]
                     need = sum(f.stat().st_size for _, f in todo)
                     if need > shutil.disk_usage(data).free - 200 * 2**20:
-                        raise BackupError(f"Not enough room on this Pi for the recordings ({need / 2**30:.1f} GB). "
-                                          "Free some space or restore without recordings.")
-                    self.restore_progress.update(step="copying recordings", total=len(todo))
+                        raise BackupError(t("Not enough room on this Pi for the recordings ({need} GB). Free some space or restore without recordings.",
+                                            need=f"{need / 2**30:.1f}"))
+                    self.restore_progress.update(step=t("copying recordings"), total=len(todo))
                     for i, (k, f) in enumerate(todo, 1):
                         _copy_file(f, self.cfg.clips_path / k)
                         copied += 1
                         self.restore_progress["done"] = i
                 for sub, dest in (("media", self.cfg.media_path), ("themes", self.cfg.data_path / "themes")):
                     if (root / sub).exists():
-                        self.restore_progress["step"] = "copying pictures and themes"
+                        self.restore_progress["step"] = t("copying pictures and themes")
                         for k, f in _tree_files(root / sub).items():
                             if not _same(f, dest / k):
                                 _copy_file(f, dest / k)
-                self.restore_progress["step"] = "staging the database"
+                self.restore_progress["step"] = t("staging the database")
                 _copy_file(snap, data / RESTORE_DB)
                 (data / PENDING).write_text(json.dumps({
                     "from": str(root), "snapshot": name, "staged": time.time(), "counts": counts,
                     "hostname": info.get("hostname")}))
-                self.restore_progress["step"] = "ready: restarting"
+                self.restore_progress["step"] = t("ready: restarting")
                 return {"staged": True, "snapshot": name, "clips_copied": copied, **counts}
             except Exception:
                 self.restore_progress = None
@@ -510,10 +508,10 @@ class Backup:
 def inspect(src: str) -> dict:
     """What a backup folder holds (for choosing what to restore)."""
     if not src:
-        raise BackupError("Choose the backup folder")
+        raise BackupError(t("Choose the backup folder"))
     root = backup_root(src)
     if not root.is_dir():
-        raise BackupError(f"No Barktracker backup in {src} (looked for {root})")
+        raise BackupError(t("No Barktracker backup in {src} (looked for {root})", src=src, root=root))
     man = {}
     if (root / "manifest.json").exists():
         try:
@@ -529,7 +527,7 @@ def inspect(src: str) -> dict:
             snaps.append({"name": p.name, "error": str(e), "ts": p.stat().st_mtime})
     good = [s for s in snaps if "error" not in s]
     if not good:
-        raise BackupError(f"{root} has no usable database snapshot")
+        raise BackupError(t("{root} has no usable database snapshot", root=root))
     snaps = good + [s for s in snaps if "error" in s]
     clips = _tree_files(root / "clips", "*.wav")
     return {"root": str(root), "hostname": man.get("hostname"), "created": man.get("created"),

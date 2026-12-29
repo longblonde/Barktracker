@@ -223,7 +223,7 @@ def test_theme_controls_the_live_band(tmp_path):
     c.put("/api/themes/active", json={"id": "default"})
     assert cfg.ui.day_nap is True and cfg.ui.sound_notes is True
     vals = c.get("/api/settings").json()["values"]
-    assert [k for k in vals if k.startswith("ui.")] == ["ui.day_nap_below_dbfs"]   # the rest moved into themes
+    assert [k for k in vals if k.startswith("ui.")] == ["ui.language", "ui.day_nap_below_dbfs"]   # the rest moved into themes
     c.put("/api/settings", json={"values": {"ui.day_nap_below_dbfs": -62}})
     assert cfg.ui.day_nap_below_dbfs == -62.0
     app.shutdown()
