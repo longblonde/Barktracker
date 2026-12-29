@@ -224,11 +224,47 @@ class Store:
                              self.q("SELECT id, reviewed, false_positive FROM episodes WHERE id IN"
                                     f" (SELECT episode_id FROM barks WHERE id IN ({marks}))", ids)]}
 
-    def restore_labels(self, snap: dict) -> None:
+    def bark_rows(self, bark_ids: list[int]) -> list[dict]:
+        """Whole bark rows (voice features as base64) so a removed bark can be put back with the same id."""
+        import base64
+        ids = [int(i) for i in bark_ids]
+        if not ids:
+            return []
+        rows = self.q(f"SELECT * FROM barks WHERE id IN ({','.join('?' * len(ids))})", ids)
+        for r in rows:
+            r["features"] = base64.b64encode(r["features"]).decode() if r["features"] is not None else None
+        return rows
+
+    def recompute_episode(self, episode_id: int) -> None:
+        """Span, count, loudness and flags of a clip from the barks it has now."""
+        rows = self.barks_for(episode_id)
+        if not rows:
+            return
+        counted = [r for r in rows if r["dog_id"] != NOT_BARK] or rows
+        self.update_episode_span(episode_id, min(r["ts"] for r in counted), max(r["ts"] + r["duration"] for r in counted),
+                                 len(rows), max(r["peak_db"] or -120 for r in rows), max(r["prob"] for r in rows))
+        self.refresh_episode_flags(episode_id)
+
+    def restore_labels(self, snap: dict) -> set[int]:
+        """Put labels back; also remove barks that were added since (snap["gone"]) and re-insert removed ones
+        (snap["rows"]). Returns the clips whose barks changed, for the caller to recompute."""
+        import base64
+        gone, rows = [int(i) for i in snap.get("gone") or []], snap.get("rows") or []
+        eps = {r["episode_id"] for r in self.q(f"SELECT episode_id FROM barks WHERE id IN ({','.join('?' * len(gone))})", gone)} if gone else set()
+        eps |= {int(r["episode_id"]) for r in rows}
         with self.tx() as c:
+            if gone:
+                c.executemany("DELETE FROM barks WHERE id=?", [(i,) for i in gone])
+            for r in rows:
+                c.execute("INSERT OR REPLACE INTO barks(id, episode_id, ts, duration, prob, peak_db, features, pred_dog_id,"
+                          " pred_conf, label_dog_id) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                          (r["id"], r["episode_id"], r["ts"], r["duration"], r["prob"], r["peak_db"],
+                           base64.b64decode(r["features"]) if r.get("features") else None,
+                           r.get("pred_dog_id"), r.get("pred_conf"), r.get("label_dog_id")))
             c.executemany("UPDATE barks SET label_dog_id=? WHERE id=?", [(lab, i) for i, lab in snap["barks"]])
             c.executemany("UPDATE episodes SET reviewed=?, false_positive=? WHERE id=?",
                           [(r, f, i) for i, r, f in snap["episodes"]])
+        return eps
 
     def label_episode(self, episode_id: int, dog_id: int | None) -> None:
         with self.tx() as c:

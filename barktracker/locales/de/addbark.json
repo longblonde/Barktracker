@@ -5,5 +5,6 @@
  "Click in the picture where the missed bark starts (about).": "Ins Bild klicken, wo das verpasste Bellen (ungefähr) beginnt.",
  "The audio of this clip is gone, so a bark can't be added": "Der Ton dieses Clips ist weg, es kann kein Bellen hinzugefügt werden",
  "That is outside the clip": "Das liegt außerhalb des Clips",
- "Give the position in seconds": "Position in Sekunden angeben"
+ "Give the position in seconds": "Position in Sekunden angeben",
+ "Missed bark added": "Verpasstes Bellen hinzugefügt"
 }

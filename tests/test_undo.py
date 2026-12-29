@@ -91,6 +91,16 @@ def test_add_missed_bark_in_clip(tmp_path):
     assert len(ep["barks"]) == 2 and ep["bark_count"] == 2
     new = ep["barks"][1]
     assert abs(new["offset"] - 4.0) < 0.1 and new["unknown"] and ep["end_ts"] > 1004.0
+    undo = r.json()["undo"]
+    ep0 = c.get(f"/api/episodes/{eid}?all_kinds=true").json()
+    r2 = c.post("/api/labels/restore", json=undo)                     # undo: the bark is gone, the span is back
+    assert r2.status_code == 200, r2.text
+    ep1 = c.get(f"/api/episodes/{eid}?all_kinds=true").json()
+    assert len(ep1["barks"]) == 1 and ep1["bark_count"] == 1 and ep1["end_ts"] < 1002
+    r3 = c.post("/api/labels/restore", json=r2.json()["undo"])        # redo: same bark, same id, back
+    ep2 = c.get(f"/api/episodes/{eid}?all_kinds=true").json()
+    assert [b["id"] for b in ep2["barks"]] == [b["id"] for b in ep0["barks"]] and ep2["bark_count"] == 2
+    assert ep2["end_ts"] == ep0["end_ts"]
     assert c.post(f"/api/episodes/{eid}/barks", json={"offset": 99}).status_code == 400
     assert c.post(f"/api/episodes/{eid}/barks", json={}).status_code == 400
     app.shutdown()

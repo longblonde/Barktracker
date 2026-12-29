@@ -72,6 +72,8 @@ class LabelRestoreIn(BaseModel):
     """What a label step looked like before (undo) or after (redo): [bark id, label] and [clip id, reviewed, not a bark]."""
     barks: list[tuple[int, int | None]]
     episodes: list[tuple[int, int, int]]
+    gone: list[int] = []            # barks added since: remove them (undo of "Add a missed bark")
+    rows: list[dict] = []           # barks to put back with their old ids (redo of it)
 
 
 class BarkLabelIn(BaseModel):
@@ -607,7 +609,8 @@ def create_app(bark: BarkApp) -> FastAPI:
             bid = bark.add_bark_in_clip(eid, offset)
         except (TypeError, ValueError) as e:
             raise HTTPException(400, t(str(e)) if str(e) else t("Give the position in seconds"))
-        return {"bark_id": bid, "episode": episode(eid)}
+        return {"bark_id": bid, "episode": episode(eid),
+                "undo": {"barks": [], "episodes": [], "gone": [bid], "rows": []}}
 
     @app.post("/api/barks/label")
     def label_barks(body: BarkLabelIn):
@@ -629,9 +632,14 @@ def create_app(bark: BarkApp) -> FastAPI:
         for _, lab in body.barks:
             _check_dog(lab)
         before = store.label_snapshot([i for i, _ in body.barks])
-        store.restore_labels({"barks": [list(b) for b in body.barks], "episodes": [list(e) for e in body.episodes]})
+        before["rows"] = store.bark_rows(body.gone)                 # what the opposite step puts back...
+        before["gone"] = [r["id"] for r in body.rows]               # ...and takes away
+        eps = store.restore_labels({"barks": [list(b) for b in body.barks], "episodes": [list(e) for e in body.episodes],
+                                    "gone": body.gone, "rows": body.rows})
+        for e in eps:
+            store.recompute_episode(e)
         info = bark.retrain()
-        return {"undo": before, "identifier": info, "episode_ids": [e[0] for e in body.episodes]}
+        return {"undo": before, "identifier": info, "episode_ids": sorted({e[0] for e in body.episodes} | eps)}
 
     @app.delete("/api/episodes/{eid}")
     def delete_episode(eid: int, keep_training: bool = False):

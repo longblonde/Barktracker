@@ -281,6 +281,7 @@ async function clipDetail(box, id, row) {
         setAdding(false);
         try {
           const res = await api(`/api/episodes/${id}/barks`, { method: "POST", body: { offset: ((ev.clientX - r.left) / r.width) * clipLen } });
+          recordLabelStep(res.undo, id, t("{what}, clip at {time}", { what: t("Missed bark added"), time: fmtTime(ep.start_ts) }));
           Object.assign(ep, res.episode); sel.clear(); sel.add(res.bark_id); drawMarks(); drawLabeler(); refreshRow();
           toast(t("Bark added as “Unknown dog”. Choose who it was below."));
         } catch (e) { toast(e.message); }
