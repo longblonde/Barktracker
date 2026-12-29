@@ -39,7 +39,8 @@ CREATE TABLE IF NOT EXISTS episodes (
     reviewed INTEGER NOT NULL DEFAULT 0,
     false_positive INTEGER NOT NULL DEFAULT 0,
     note TEXT DEFAULT '',
-    refined INTEGER NOT NULL DEFAULT 0
+    refined INTEGER NOT NULL DEFAULT 0,
+    model TEXT
 );
 CREATE INDEX IF NOT EXISTS ix_episodes_start ON episodes(start_ts);
 CREATE TABLE IF NOT EXISTS barks (
@@ -73,6 +74,8 @@ class Store:
             ecols = {r[1] for r in c.execute("PRAGMA table_info(episodes)")}
             if "refined" not in ecols:
                 c.execute("ALTER TABLE episodes ADD COLUMN refined INTEGER NOT NULL DEFAULT 0")
+            if "model" not in ecols:                 # which sound model the scores come from (NULL: YAMNet days)
+                c.execute("ALTER TABLE episodes ADD COLUMN model TEXT")
             cols = {r[1] for r in c.execute("PRAGMA table_info(dogs)")}
             for col in ("owner", "address", "description", "size", "breed"):   # migrate older databases
                 if col not in cols:
@@ -160,11 +163,12 @@ class Store:
             c.execute("DELETE FROM dogs WHERE id=?", (dog_id,))
 
     # -- episodes & barks ---------------------------------------------------
-    def create_episode(self, start_ts: float, clip_path: str | None, clip_start_ts: float | None) -> int:
+    def create_episode(self, start_ts: float, clip_path: str | None, clip_start_ts: float | None,
+                       model: str | None = None) -> int:
         with self.tx() as c:
             cur = c.execute(
-                "INSERT INTO episodes(start_ts, end_ts, clip_path, clip_start_ts) VALUES (?,?,?,?)",
-                (start_ts, start_ts, clip_path, clip_start_ts))
+                "INSERT INTO episodes(start_ts, end_ts, clip_path, clip_start_ts, model) VALUES (?,?,?,?,?)",
+                (start_ts, start_ts, clip_path, clip_start_ts, model))
             return cur.lastrowid
 
     def add_bark(self, episode_id: int, ts: float, duration: float, prob: float, peak_db: float,
@@ -222,7 +226,7 @@ class Store:
             c.execute("UPDATE episodes SET false_positive=? WHERE id=?", (1 if fp else 0, episode_id))
 
     def set_episode(self, episode_id: int, **fields) -> None:
-        allowed = {k: v for k, v in fields.items() if k in ("reviewed", "note", "false_positive", "refined")}
+        allowed = {k: v for k, v in fields.items() if k in ("reviewed", "note", "false_positive", "refined", "model")}
         if allowed:
             with self.tx() as c:
                 sets = ", ".join(f"{k}=?" for k in allowed)

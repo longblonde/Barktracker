@@ -12,6 +12,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import models
 from .config import Config
 
 META_KEY = "app_settings"
@@ -26,7 +27,14 @@ class Spec:
 
 
 SPECS = {s.key: s for s in [
+    Spec("detection.mode", "model"),
+    Spec("detection.second_model", "model"),
     Spec("detection.bark_threshold", "float", 0.05, 0.95),
+    Spec("detection.threshold_fmn04", "float", 0.05, 0.95),
+    Spec("detection.threshold_fmn06", "float", 0.05, 0.95),
+    Spec("detection.threshold_fmn10", "float", 0.05, 0.95),
+    Spec("detection.highpass", "bool"),
+    Spec("detection.highpass_hz", "float", 40, 1000),
     Spec("detection.trigger_db", "float", 3, 30),
     Spec("detection.min_level_dbfs", "float", -90, -20),
     Spec("detection.episode_gap", "float", 1, 120),
@@ -85,6 +93,13 @@ def coerce(key: str, value):
         if not re.fullmatch(r"#[0-9a-fA-F]{6}", v):
             raise ValueError("Colors look like #d4252a")
         return v.lower()
+    if s.kind == "model":
+        v = str(value or "").strip()
+        if key == "detection.second_model" and v in ("", "off"):
+            return ""
+        if v not in models.CHOICES or key == "detection.second_model" and v == "auto":
+            raise ValueError(f"There's no sound model called {v or 'that'}")
+        return v
     if s.kind == "device":
         v = str(value or "").strip()
         return v or "auto"
@@ -134,6 +149,12 @@ def apply_saved(cfg: Config, store) -> dict:
 def update(cfg: Config, store, changes: dict, defaults: dict) -> list[str]:
     """Validate everything first, then apply. Returns the keys that changed."""
     clean = {k: coerce(k, v) for k, v in changes.items()}
+    for k in ("detection.mode", "detection.second_model"):       # can the newly chosen model run here?
+        v = clean.get(k)
+        if v and v != "auto" and v != _get(cfg, k):
+            why = models.problem(v, cfg.detection.model_path)
+            if why:
+                raise ValueError(why)
     saved = store.get_meta(META_KEY) or {}
     changed = []
     for k, v in clean.items():

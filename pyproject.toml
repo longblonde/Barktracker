@@ -13,6 +13,7 @@ dependencies = ["numpy>=1.24", "sounddevice>=0.4.6", "fastapi>=0.110", "uvicorn>
 
 [project.optional-dependencies]
 model = ["ai-edge-litert"]
+fmn = ["onnxruntime"]
 dev = ["pytest", "httpx"]
 
 [project.scripts]

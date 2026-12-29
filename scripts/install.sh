@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Barktracker installer for Raspberry Pi OS (Bookworm / Trixie, 64-bit recommended).
+# Barktracker installer for Raspberry Pi OS (Bookworm / Trixie, 64-bit recommended) and for Debian or
+# Ubuntu on a small PC (Intel N100 and the like), also in a Proxmox VM or container.
+# Safe to run again after an update: it keeps config.yaml, the data and the models.
 # Run from the repo folder:  ./scripts/install.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -23,6 +25,12 @@ elif .venv/bin/pip install -q tflite-runtime 2>/dev/null; then
 else
   echo "    !! No TFLite runtime wheel for this Python/CPU. Barktracker will use the basic detector."
   echo "       (64-bit Raspberry Pi OS is needed for the YAMNet model.)"
+fi
+echo "==> ONNX Runtime for the fmn bark models"
+if .venv/bin/pip install -q onnxruntime 2>/dev/null; then
+  echo "    installed onnxruntime"
+else
+  echo "    !! No ONNX Runtime wheel for this Python/CPU: the fmn models won't be available (YAMNet still is)."
 fi
 ./scripts/download_model.sh || true
 
