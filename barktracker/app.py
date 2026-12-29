@@ -452,6 +452,47 @@ class BarkApp:
                 self.store, self.cfg.clips_path, self.cfg.clips.retention_days,
                 self.cfg.clips.max_disk_mb), daemon=True).start()
 
+    def add_bark_in_clip(self, episode_id: int, offset: float) -> int:
+        """Log a bark the Pi missed, at `offset` seconds into the episode's clip. It snaps to the nearest
+        sound onset within a fraction of a second, is marked "unknown dog" (a bark you confirmed, not yet
+        credited to a dog) and the episode is stretched to cover it. Returns the new bark's id."""
+        from . import features as F
+        from .audio import read_wav
+        from .storage import NOT_BARK, UNKNOWN
+        ep = self.store.q1("SELECT * FROM episodes WHERE id=?", (episode_id,))
+        if not ep or not ep["clip_path"] or not Path(ep["clip_path"]).exists():
+            raise ValueError("The audio of this clip is gone, so a bark can't be added")
+        x, sr = read_wav(ep["clip_path"])
+        x = F.resample(x, sr)
+        clip_len = len(x) / F.SR
+        if not 0 <= offset <= clip_len:
+            raise ValueError("That is outside the clip")
+        clip_start = ep["clip_start_ts"] or ep["start_ts"]
+        on = int(offset * F.SR)
+        near = [a for a in F.find_attacks(F.band_envelope(x), min_rise=3.0)
+                if -0.35 <= F.frame_to_sample(a["onset"]) / F.SR - offset <= 0.25]
+        end = min(len(x), on + int(0.2 * F.SR))
+        peak = None
+        if near:
+            a = max(near, key=lambda a: a["peak_db"])
+            on = max(0, F.frame_to_sample(a["onset"]))
+            end = min(len(x), max(on + int(0.08 * F.SR), min(F.frame_to_sample(a["end"]) + F.HOP, on + F.SR)))
+            peak = a["peak_db"]
+        seg = x[max(0, on - int(0.03 * F.SR)):max(end, on + int(0.2 * F.SR))]
+        feats = F.bark_features(seg) if len(seg) >= F.N_FFT else None
+        thr = self.cfg.detection.threshold_for(self.model_id())
+        bid = self.store.add_bark(episode_id, clip_start + on / F.SR, (end - on) / F.SR, thr,
+                                  F.dbfs(x[on:max(end, on + 1)]), feats)
+        self.store.label_barks([bid], UNKNOWN)
+        rows = self.store.barks_for(episode_id)
+        counted = [r for r in rows if r["dog_id"] != NOT_BARK] or rows
+        self.store.update_episode_span(episode_id, min(r["ts"] for r in counted),
+                                       max(r["ts"] + r["duration"] for r in counted), len(rows),
+                                       max(r["peak_db"] or -120 for r in rows), max(r["prob"] for r in rows))
+        self.store.refresh_episode_flags(episode_id)
+        self.store.set_episode(episode_id, reviewed=1, refined=1)      # your mark: no automatic re-scan
+        return bid
+
     def retrain(self) -> dict:
         if not self.identifier:
             return {"trained": False, "reason": "identification disabled"}

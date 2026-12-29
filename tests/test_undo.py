@@ -63,3 +63,34 @@ def test_restore_refuses_a_dog_that_no_longer_exists(tmp_path):
     r = c.post("/api/labels/restore", json={"barks": [[1, 999]], "episodes": []})
     assert r.status_code == 400
     app.shutdown()
+
+
+def test_add_missed_bark_in_clip(tmp_path):
+    import wave
+    import numpy as np
+    from fastapi.testclient import TestClient
+    from barktracker.app import BarkApp
+    from barktracker.config import Config
+    from barktracker.web import create_app
+    app = BarkApp(Config(data_dir=str(tmp_path), timezone="Europe/Berlin"), None, start_detector=False)
+    sr = 16000
+    x = np.random.default_rng(1).normal(0, 0.002, sr * 6).astype(np.float32)
+    for t0 in (1.0, 4.0):                                   # two short loud bursts
+        n = int(0.15 * sr)
+        x[int(t0 * sr):int(t0 * sr) + n] += 0.4 * np.sin(2 * np.pi * 600 * np.arange(n) / sr)
+    path = tmp_path / "c.wav"
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(sr); w.writeframes((x * 32767).astype("<i2").tobytes())
+    eid = app.store.create_episode(1000.0 + 1.0, str(path), 1000.0, "yamnet")
+    app.store.add_bark(eid, 1001.0, 0.15, 0.6, -20.0, None)
+    app.store.finish_episode(eid, 1001.15, 1, -20.0, 0.6, 6.0)
+    c = TestClient(create_app(app))
+    r = c.post(f"/api/episodes/{eid}/barks", json={"offset": 4.1})        # a little off: snaps to 4.0
+    assert r.status_code == 200, r.text
+    ep = r.json()["episode"]
+    assert len(ep["barks"]) == 2 and ep["bark_count"] == 2
+    new = ep["barks"][1]
+    assert abs(new["offset"] - 4.0) < 0.1 and new["unknown"] and ep["end_ts"] > 1004.0
+    assert c.post(f"/api/episodes/{eid}/barks", json={"offset": 99}).status_code == 400
+    assert c.post(f"/api/episodes/{eid}/barks", json={}).status_code == 400
+    app.shutdown()

@@ -236,6 +236,7 @@ async function clipDetail(box, id, row) {
       <div class="spec-time"><span>0 s</span><span>${t("Select a bark to hear it alone and label it. Shift-select for several.")}</span><span>${fmtDec(clipLen)} s</span></div>
       <audio controls preload="auto" src="/api/episodes/${id}/audio"></audio>`
       : `<div class="notice">${ep.false_positive ? t("The audio was deleted. Its sounds are still used to recognize this false alarm.") : t("The audio was removed by the storage rules (Settings → Storage). The log entry is kept.")}</div>`}
+    ${ep.has_clip && !ep.live ? `<div class="row addbark"><button class="btn" id="addBark" aria-pressed="false" title="${esc(t("For a bark the Pi missed: click its place in the picture above. It is added as “Unknown dog”; then choose who it was."))}">${t("Add a missed bark")}</button><span class="small muted" id="addHint"></span></div>` : ""}
     <div class="labeler"></div>
     ${ep.has_clip && !ep.live ? `<div class="mcompare"></div>` : ""}
     <div class="clipfoot">
@@ -245,7 +246,15 @@ async function clipDetail(box, id, row) {
     </div>`;
   const q = (s) => box.querySelector(s);
   const aud = q("audio"), marks = q(".spec-marks"), lab = q(".labeler");
-  let stopAt = null;
+  let stopAt = null, adding = false;
+  const setAdding = (on) => {
+    adding = on;
+    const b = q("#addBark"); if (!b) return;
+    b.setAttribute("aria-pressed", String(on));
+    q("#addHint").textContent = on ? t("Click in the picture where the missed bark starts (about).") : "";
+    q(".spec-wrap")?.classList.toggle("adding", on);
+  };
+  q("#addBark")?.addEventListener("click", () => setAdding(!adding));
   const refreshRow = async () => {
     try { const e = await api(`/api/episodes/${id}?all_kinds=true`); const fresh = h(clipRow(e)); fresh.classList.add("open"); fresh.setAttribute("aria-expanded", "true"); row.replaceWith(fresh); row = fresh; } catch (_) { /* gone */ }
   };
@@ -265,9 +274,18 @@ async function clipDetail(box, id, row) {
       requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
-    q(".spec-wrap").addEventListener("click", (ev) => {
+    q(".spec-wrap").addEventListener("click", async (ev) => {
       if (ev.target.closest(".mark-bark")) return;
       const r = ev.currentTarget.getBoundingClientRect();
+      if (adding) {                                   // "Add a missed bark" is on: this click marks the bark
+        setAdding(false);
+        try {
+          const res = await api(`/api/episodes/${id}/barks`, { method: "POST", body: { offset: ((ev.clientX - r.left) / r.width) * clipLen } });
+          Object.assign(ep, res.episode); sel.clear(); sel.add(res.bark_id); drawMarks(); drawLabeler(); refreshRow();
+          toast(t("Bark added as “Unknown dog”. Choose who it was below."));
+        } catch (e) { toast(e.message); }
+        return;
+      }
       aud.currentTime = ((ev.clientX - r.left) / r.width) * clipLen; stopAt = null; aud.play();
     });
   }

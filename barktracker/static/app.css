@@ -758,3 +758,6 @@ dialog.ask::backdrop { background: rgb(0 0 0 / .45); }
 .prov-doc { margin-top: 12px; }
 .prov .row { display: flex; align-items: center; flex-wrap: nowrap; }
 .prov .row input { flex: 1 1 auto; width: auto; min-width: 0; }
+.addbark { gap: 10px; align-items: center; margin: 6px 0; }
+.addbark .btn[aria-pressed="true"] { outline: 2px solid var(--accent, #6cf); }
+.spec-wrap.adding { cursor: crosshair; outline: 2px dashed var(--accent, #6cf); }

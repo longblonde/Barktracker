@@ -598,6 +598,17 @@ def create_app(bark: BarkApp) -> FastAPI:
         info = bark.retrain()
         return {"episode": episode(eid), "identifier": info, "undo": before}
 
+    @app.post("/api/episodes/{eid}/barks")
+    def add_bark(eid: int, body: dict = Body(...)):
+        """A bark the Pi missed: add it at this many seconds into the clip."""
+        get_ep(eid)
+        try:
+            offset = float(body.get("offset"))
+            bid = bark.add_bark_in_clip(eid, offset)
+        except (TypeError, ValueError) as e:
+            raise HTTPException(400, t(str(e)) if str(e) else t("Give the position in seconds"))
+        return {"bark_id": bid, "episode": episode(eid)}
+
     @app.post("/api/barks/label")
     def label_barks(body: BarkLabelIn):
         _check_dog(body.dog_id)
