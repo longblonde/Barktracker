@@ -590,8 +590,8 @@ html[data-motion="reduced"] .beat-media > img, html[data-motion="reduced"] .beat
 .rulespanel > summary { list-style: none; cursor: pointer; padding: 14px 16px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; }
 .rulespanel > summary::-webkit-details-marker { display: none; }
 .rulespanel > summary h2 { margin: 0; }
-.rulespanel > summary::after { content: "Edit"; margin-left: auto; font-size: 13px; color: var(--muted); text-decoration: underline; }
-.rulespanel[open] > summary::after { content: "Close"; }
+.rulespanel > summary::after { content: var(--txt-edit, "Edit"); margin-left: auto; font-size: 13px; color: var(--muted); text-decoration: underline; }
+.rulespanel[open] > summary::after { content: var(--txt-close, "Close"); }
 .rulespanel > div { padding: 0 16px 16px; border-top: 1px solid var(--faint); }
 .ord-grid { display: grid; grid-template-columns: 1.2fr 1fr; gap: 24px; padding-top: 14px; }
 .ord-grid .form { margin: 0; align-content: start; }
@@ -696,8 +696,8 @@ body.kiosk .beat { grid-template-rows: 1fr auto auto; }
 .card > summary { list-style: none; cursor: pointer; padding: 14px 16px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; }
 .card > summary::-webkit-details-marker { display: none; }
 .card > summary h2 { margin: 0; }
-.card > summary::after { content: "Open"; margin-left: auto; font-size: 13px; color: var(--muted); text-decoration: underline; }
-.card[open] > summary::after { content: "Close"; }
+.card > summary::after { content: var(--txt-open, "Open"); margin-left: auto; font-size: 13px; color: var(--muted); text-decoration: underline; }
+.card[open] > summary::after { content: var(--txt-close, "Close"); }
 .card[open] > summary { border-bottom: 1px solid var(--faint); }
 .card .card-body { padding: 14px 16px 16px; }
 .card .card-body .panel { border: 0; padding: 0; background: none; margin-bottom: 18px; }
@@ -752,3 +752,9 @@ dialog.ask::backdrop { background: rgb(0 0 0 / .45); }
 .reporter textarea { font: inherit; font-size: 15px; color: var(--ink); border: 1px solid var(--rule); border-radius: var(--radius-sm); padding: 7px 9px; background: var(--panel); width: 100%; resize: vertical; }
 .doc tfoot th { border-top: 2px solid var(--rule); font-weight: 600; text-align: left; }
 .doc tfoot th.num { text-align: right; }
+.prov { display: grid; gap: 6px; margin-bottom: 10px; padding: 8px; border: 1px solid var(--rule); border-radius: var(--radius-sm); }
+.prov .row { gap: 6px; }
+.prov input, .prov textarea { font: inherit; font-size: 14px; color: var(--ink); border: 1px solid var(--rule); border-radius: var(--radius-sm); padding: 6px 8px; background: var(--panel); width: 100%; }
+.prov-doc { margin-top: 12px; }
+.prov .row { display: flex; align-items: center; flex-wrap: nowrap; }
+.prov .row input { flex: 1 1 auto; width: auto; min-width: 0; }

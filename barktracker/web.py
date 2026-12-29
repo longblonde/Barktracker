@@ -1582,6 +1582,8 @@ def create_app(bark: BarkApp) -> FastAPI:
         lines = [f"{o['code_section']}", o["jurisdiction"], "", o["rule_text"], ""]
         if o.get("rule_note"):
             lines += [o["rule_note"], ""]
+        for p in o.get("provisions") or []:
+            lines += [x for x in (p["title"], p["text"], t("Source: {url}", url=p["source_url"]) if p["source_url"] else "") if x] + [""]
         lines += [t("Rules used in this report:")] + [f"- {rep['flag_labels'].get(k, k)}: {v}" for k, v in rep["criteria"].items()]
         if o.get("source_url"):
             lines += ["", t("Source: {url}", url=o["source_url"])]

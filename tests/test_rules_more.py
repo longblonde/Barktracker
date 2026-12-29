@@ -149,3 +149,23 @@ def test_identical_notes_of_one_incident_are_printed_once():
     assert len(inc) == 1 and len(inc[0]["episodes"]) == 5
     out = O._incident_out({**inc[0], "number": 1, "day_flags": []}, CLOCK)
     assert out["notes"] == "Added from “I hear barking”.; mail carrier"
+
+
+def test_more_provisions_are_saved_cleaned_and_reported(tmp_path):
+    from fastapi.testclient import TestClient
+    from barktracker.app import BarkApp
+    from barktracker.config import Config
+    from barktracker.web import create_app
+    app = BarkApp(Config(data_dir=str(tmp_path), timezone="Europe/Berlin"), None, start_detector=False)
+    c = TestClient(create_app(app))
+    assert c.get("/api/ordinance").json()["ordinance"]["provisions"] == []
+    body = {"provisions": [{"title": " OWiG § 117 Abs. 1 ", "text": "Ordnungswidrig handelt …\nzweite Zeile", "source_url": "https://example.org/x"},
+                           {"title": "", "text": "", "source_url": ""}]}                  # an empty one is dropped
+    got = c.put("/api/ordinance", json=body).json()["ordinance"]["provisions"]
+    assert got == [{"title": "OWiG § 117 Abs. 1", "text": "Ordnungswidrig handelt …\nzweite Zeile", "source_url": "https://example.org/x"}]
+    assert c.put("/api/ordinance", json={"provisions": "nope"}).status_code == 400
+    rep = c.get("/api/report?from=2026-12-01&to=2026-12-02").json()
+    assert rep["ordinance"]["provisions"][0]["title"] == "OWiG § 117 Abs. 1"
+    c.put("/api/ordinance", json={"reset": True, "preset": "example"})           # loading a preset clears them
+    assert c.get("/api/ordinance").json()["ordinance"]["provisions"] == []
+    app.shutdown()

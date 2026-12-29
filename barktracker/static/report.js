@@ -105,6 +105,7 @@ function drawOrdinance(r) {
   const o = r.ordinance, th = o.thresholds, types = r.rule_types;
   const rules = o.rules.map((x) => ({ ...x, params: { ...x.params } }));
   const contacts = o.contacts.map((c) => ({ ...c }));
+  const provs = (o.provisions || []).map((p) => ({ ...p }));
   const box = $("#ordForm");
   const ruleRow = (x, i) => {
     const rt = types[x.type];
@@ -127,6 +128,10 @@ function drawOrdinance(r) {
           <label>${t("What the rule says, in plain words")}<textarea name="rule_text" rows="3">${esc(o.rule_text)}</textarea></label>
           <label>${t("Notes")}<textarea name="rule_note" rows="2">${esc(o.rule_note)}</textarea></label>
           <div class="two"><label>${t("Link to the code")}<input type="url" name="source_url" value="${esc(o.source_url)}" placeholder="https://"></label><label>${t("Penalty")}<input type="text" name="penalty" value="${esc(o.penalty)}"></label></div>
+          <h3>${t("More provisions")}</h3>
+          <p class="help" style="margin:-4px 0 0">${t("Further laws or ordinances the report cites after the one above, each with its wording and a link. Line breaks are kept.")}</p>
+          <div class="provs-ed">${provs.map((p, i) => `<div class="prov" data-v="${i}"><div class="row spread"><input type="text" data-vk="title" value="${esc(p.title)}" placeholder="${esc(t("Law or ordinance, with section"))}" aria-label="${esc(t("Title"))}" maxlength="200"><button type="button" class="btn icon" data-vdel aria-label="${esc(t("Remove"))}">×</button></div><textarea data-vk="text" rows="4" placeholder="${esc(t("Wording of the provision"))}" aria-label="${esc(t("Wording"))}" maxlength="6000">${esc(p.text)}</textarea><input type="url" data-vk="source_url" value="${esc(p.source_url)}" placeholder="https://" aria-label="${esc(t("Link to the code"))}"></div>`).join("")}</div>
+          <button type="button" class="btn" id="addProv">${t("+ Add a provision")}</button>
         </div>
         <div class="form">
           <h3>${t("Quiet hours")}</h3>
@@ -175,6 +180,12 @@ function drawOrdinance(r) {
       el.querySelector("[data-cdel]").onclick = () => { contacts.splice(Number(el.dataset.c), 1); keep(); draw(); dirty(); };
     });
     box.querySelectorAll("input[name], textarea[name]").forEach((i) => i.addEventListener("input", dirty));
+    box.querySelectorAll(".prov").forEach((el) => {
+      const p = provs[Number(el.dataset.v)];
+      el.querySelectorAll("[data-vk]").forEach((inp) => inp.oninput = () => { p[inp.dataset.vk] = inp.value; dirty(); });
+      el.querySelector("[data-vdel]").onclick = () => { provs.splice(Number(el.dataset.v), 1); keep(); draw(); dirty(); };
+    });
+    $("#addProv").onclick = () => { keep(); provs.push({ title: "", text: "", source_url: "" }); draw(); dirty(); box.querySelector(".prov:last-child input")?.focus(); };
     const wk = box.querySelector('[name="weekend_quiet"]');
     if (wk) wk.onchange = () => { box.querySelector(".wkq").hidden = !wk.checked; dirty(); };
     $("#addContact").onclick = () => { keep(); contacts.push({ name: "", phone: "" }); draw(); dirty(); box.querySelector(".contact:last-child input")?.focus(); };
@@ -212,6 +223,7 @@ function drawOrdinance(r) {
   async function save() {
     keep();
     const body = { rules, contacts: contacts.filter((c) => c.name.trim() || c.phone.trim()),
+                   provisions: provs.filter((p) => p.title.trim() || p.text.trim() || p.source_url.trim()),
                    thresholds: { quiet_start: th.quiet_start, quiet_end: th.quiet_end, max_pause_seconds: th.max_pause_seconds,
                                  weekend_quiet: !!th.weekend_quiet, quiet_start_weekend: th.quiet_start_weekend, quiet_end_weekend: th.quiet_end_weekend } };
     for (const k of ["jurisdiction", "code_section", "rule_text", "rule_note", "source_url", "penalty"]) body[k] = o[k];
@@ -226,28 +238,14 @@ function drawOrdinance(r) {
   draw();
 }
 
-function ruleSentence(rep) {
-  const sm = rep.summary, parts = [];
-  for (const [k, n] of Object.entries(sm.flag_counts)) {
-    const rule = rep.flag_labels[k] || k;
-    parts.push(n === 1 ? t("{n} incident met “{rule}”", { n, rule }) : t("{n} incidents met “{rule}”", { n, rule }));
-  }
-  for (const [k, n] of Object.entries(sm.days_flagged)) if (n) {
-    const rule = rep.flag_labels[k] || k;
-    parts.push(n === 1 ? t("{n} day met “{rule}”", { n, rule }) : t("{n} days met “{rule}”", { n, rule }));
-  }
-  if (!parts.length) return "";
-  if (parts.length === 1) return parts[0] + ".";
-  return t("{list} and {last}.", { list: parts.slice(0, -1).join(", "), last: parts[parts.length - 1] });
-}
-function summaryLead(rep, sub, sm) {
-  const p = { days: sm.days_with_barking, total: sm.days_in_period, n: sm.incidents, time: fmtDur(sm.total_seconds), barks: sm.barks };
-  const one = sm.incidents === 1;
-  return sub.kind !== "all"
-    ? (one ? t("Barking was recorded on <strong>{days} of {total} days</strong>: {n} incident totalling <strong>{time}</strong> and {barks} barks.", p)
-           : t("Barking was recorded on <strong>{days} of {total} days</strong>: {n} incidents totalling <strong>{time}</strong> and {barks} barks.", p))
-    : (one ? t("Barking was recorded on <strong>{days} of {total} days</strong>: {n} incident totalling <strong>{time}</strong>.", p)
-           : t("Barking was recorded on <strong>{days} of {total} days</strong>: {n} incidents totalling <strong>{time}</strong>.", p));
+// The line above the rules table: on how many days barking was recorded, between which first and last day
+function summaryLead(activeDays) {
+  const date = (iso) => LANG === "de" ? new Date(iso + "T12:00:00Z").toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "UTC" }) : longDate(iso);
+  const first = activeDays[0].date, last = activeDays[activeDays.length - 1].date;
+  const span = Math.round((new Date(last + "T12:00:00Z") - new Date(first + "T12:00:00Z")) / 86400000) + 1;   // first to last day, both counted
+  return first === last
+    ? t("Barking was recorded on <strong>1 day</strong>, {first}. The following stood out:", { first: date(first) })
+    : t("Barking was recorded on <strong>{days} of {span} days</strong> in the period from {first} to {last}. The following stood out:", { days: activeDays.length, span, first: date(first), last: date(last) });
 }
 function reportDoc(rep) {
   const o = rep.ordinance, sm = rep.summary, sub = rep.subject, rp = rep.reporter;
@@ -274,16 +272,17 @@ function reportDoc(rep) {
     </header>
 
     <section class="doc-sec">
-      <h2>${t("Ordinance")}</h2>
+      <h2>${(o.provisions || []).length ? t("Ordinances") : t("Ordinance")}</h2>
       <p><strong>${esc(o.code_section)}</strong>, ${esc(o.jurisdiction)}</p>
-      <p>${esc(o.rule_text)}</p>
+      <p style="white-space:pre-line">${esc(o.rule_text)}</p>
       ${o.rule_note ? `<p class="muted">${esc(o.rule_note)}</p>` : ""}
       ${o.source_url ? `<p class="small muted">${esc(t("Source: {url}", { url: o.source_url }))}</p>` : ""}
+      ${(o.provisions || []).map((p) => `<p class="prov-doc"><strong>${esc(p.title)}</strong></p>${p.text ? `<p style="white-space:pre-line">${esc(p.text)}</p>` : ""}${p.source_url ? `<p class="small muted">${esc(t("Source: {url}", { url: p.source_url }))}</p>` : ""}`).join("")}
     </section>
 
     <section class="doc-sec">
       <h2>${t("Summary")}</h2>
-      ${sm.incidents ? `<p class="lead">${summaryLead(rep, sub, sm)} ${ruleSentence(rep)} ${t("The longest lasted {duration}, on {day} at {time}.", { duration: fmtDur(sm.longest.duration), day: fmtDay(sm.longest.start_ts), time: fmtTime(sm.longest.start_ts) })}</p>`
+      ${sm.incidents ? `<p class="lead">${summaryLead(activeDays)}</p>`
         : `<p class="lead">${rep.flagged_only ? t("No barking meeting the criteria was recorded for this subject in the period.") : t("No barking was recorded for this subject in the period.")}</p>`}
       <table class="crit">
         <thead><tr><th>${t("Rule")}</th><th>${t("Definition used")}</th><th class="num">${t("Incidents")}</th><th class="num">${t("Days")}</th></tr></thead>

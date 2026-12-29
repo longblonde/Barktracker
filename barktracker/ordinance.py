@@ -161,7 +161,24 @@ DEFAULT_PRESET = "example"
 REPORTER_FIELDS = ("name", "address", "phone", "email", "recording")
 
 
+PROVISION_LIMITS = {"title": 200, "text": 6000, "source_url": 500}     # more provisions: longest text per field
+MAX_PROVISIONS = 20
+
+
+def clean_provisions(items) -> list[dict]:
+    """The extra provisions printed after the main one: [{title, text, source_url}], empty ones dropped."""
+    if not isinstance(items, list):
+        raise ValueError(t("The provisions must be a list"))
+    out = []
+    for p in items[:MAX_PROVISIONS]:
+        c = {k: str((p or {}).get(k) or "").strip()[:n] for k, n in PROVISION_LIMITS.items()}
+        if any(c.values()):
+            out.append(c)
+    return out
+
+
 def _with_rules(o: dict) -> dict:
+    o.setdefault("provisions", [])
     if not o.get("rules"):
         o["rules"] = rules_from_thresholds(o["thresholds"])
     o["thresholds"] = thresholds_from(o["rules"], o["thresholds"])
@@ -211,6 +228,8 @@ def save_ordinance(store: Store, data: dict) -> dict:
                "penalty", "contacts"}
     for k in allowed & data.keys():
         cur[k] = data[k]
+    if "provisions" in data:
+        cur["provisions"] = clean_provisions(data["provisions"])
     if "rules" in data:
         taken: set[str] = set()
         cur["rules"] = [clean_rule(r, taken) for r in data["rules"]]
