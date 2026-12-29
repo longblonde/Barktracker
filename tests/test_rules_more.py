@@ -133,3 +133,10 @@ def test_report_with_the_new_rules_in_english_and_german(tmp_path):
             assert len(head) == 10
     finally:
         i18n.set_language("en")
+
+
+def test_rule_titles_may_be_up_to_120_characters():
+    title = "Nachtruhe " + "x" * 200
+    r = O.clean_rule({"type": "quiet_hours", "label": title}, set())
+    assert len(r["label"]) == 120 == O.RULE_LABEL_MAX
+    assert O.clean_rule({"type": "quiet_hours", "label": "Nachtruhe 22–6 Uhr"}, set())["label"] == "Nachtruhe 22–6 Uhr"

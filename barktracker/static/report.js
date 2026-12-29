@@ -110,7 +110,7 @@ function drawOrdinance(r) {
     const rt = types[x.type];
     return `<div class="rule ${x.enabled ? "" : "off"}" data-i="${i}">
       <label class="check rule-on" title="${esc(t("Use this rule"))}"><input type="checkbox" data-k="enabled" ${x.enabled ? "checked" : ""}><span class="sr-only">${t("Use this rule")}</span></label>
-      <input type="text" class="rule-name" data-k="label" value="${esc(x.label)}" aria-label="${esc(t("Rule name"))}" maxlength="60">
+      <input type="text" class="rule-name" data-k="label" value="${esc(x.label)}" aria-label="${esc(t("Rule name"))}" maxlength="120">
       <span class="rule-params">${Object.keys(rt.params).map((k) => `<label class="unit">${t(PARAM_NAMES[k])}<input type="number" min="0" step="1" data-p="${k}" value="${x.params[k]}">${t(PARAM_UNITS[k])}</label>`).join("")}</span>
       <span class="rule-scope small muted">${t(rt.scope === "day" ? "per day" : "per incident")}</span>
       <button type="button" class="btn icon" data-del aria-label="${esc(t("Remove {name}", { name: x.label }))}">×</button>

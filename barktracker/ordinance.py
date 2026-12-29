@@ -89,6 +89,9 @@ def thresholds_from(rules: list[dict], base: dict) -> dict:
     return th
 
 
+RULE_LABEL_MAX = 120          # longest rule title; the Report page limits the input field to the same number
+
+
 def clean_rule(r: dict, taken: set[str]) -> dict:
     typ = r.get("type")
     if typ not in RULE_TYPES:
@@ -107,7 +110,7 @@ def clean_rule(r: dict, taken: set[str]) -> dict:
     if not rid or rid in taken:
         rid = typ if typ not in taken else next(f"{typ}_{n}" for n in range(2, 99) if f"{typ}_{n}" not in taken)
     taken.add(rid)
-    label = str(r.get("label") or rt["label"]).strip()[:60] or rt["label"]
+    label = str(r.get("label") or rt["label"]).strip()[:RULE_LABEL_MAX] or rt["label"]
     return {"id": rid, "type": typ, "label": label, "enabled": bool(r.get("enabled", True)), "params": params}
 
 PRESETS: dict[str, dict] = {
