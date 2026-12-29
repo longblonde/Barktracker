@@ -64,6 +64,23 @@ def dbfs(x: np.ndarray) -> float:
     return 20.0 * np.log10(rms + 1e-12)
 
 
+@lru_cache(maxsize=16)
+def _above(n: int, hz: float) -> np.ndarray:
+    """Per-bin weights: a 4th-order high-pass at `hz`, scaled so the sum is the frame's mean square."""
+    f = np.fft.rfftfreq(n, 1.0 / SR)
+    with np.errstate(divide="ignore"):
+        w = 1.0 / (1.0 + (hz / f) ** 8)
+    w[1:-1] *= 2.0                               # the bins rfft leaves out
+    return w / (n * float(np.sum(_window(n).astype(np.float64) ** 2)))
+
+
+def dbfs_above(frame: np.ndarray, hz: float) -> float:
+    """Level of one frame counting only the sound above `hz`: rumble, traffic and wind sit below."""
+    x = np.asarray(frame, np.float32)
+    p = np.abs(np.fft.rfft(x * _window(len(x)))) ** 2
+    return 10.0 * float(np.log10(float(p @ _above(len(x), float(hz))) + 1e-12))
+
+
 FEATURE_DIM = N_MELS * 2 + 8
 
 

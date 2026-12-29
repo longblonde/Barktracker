@@ -96,7 +96,7 @@ def cmd_refine(args, cfg):
     rows = bark.store.q(f"SELECT id FROM episodes WHERE clip_seconds IS NOT NULL{where} ORDER BY start_ts")
     clf = make_classifier(cfg.detection.mode, cfg.detection.model_path)
     for i, r in enumerate(rows, 1):
-        info = refine_episode(bark.store, r["id"], clf, bark.identifier, cfg.detection.bark_threshold)
+        info = refine_episode(bark.store, r["id"], clf, bark.identifier, cfg.detection.threshold_for(clf.id))
         print(f"[{i}/{len(rows)}] episode {r['id']}: {info}")
     print(f"Refined {len(rows)} episodes")
 

@@ -3,6 +3,8 @@
 labels like "Inside, small room" never show."""
 from __future__ import annotations
 
+from .i18n import t
+
 # Labels that are the dog itself, or describe the space/background rather than a sound source.
 SKIP = {
     "Animal", "Domestic animals, pets", "Dog", "Bark", "Yip", "Howl", "Bow-wow", "Growling",
@@ -54,5 +56,5 @@ def phrase(label: str) -> str | None:
     if not label or label in SKIP:
         return None
     if label in PHRASES:
-        return PHRASES[label]
+        return t(PHRASES[label])
     return label.split(",")[0].strip().lower()

@@ -26,41 +26,41 @@ async function renderReport() {
   const q = reportQuery();
   view.innerHTML = `
     <section class="no-print">
-      <h1>Report</h1>
-      <p class="sub" style="max-width:66ch">A log of barking for one dog or one household, checked against your local rules, ready to print or download for a complaint.</p>
+      <h1>${t("Report")}</h1>
+      <p class="sub" style="max-width:66ch">${t("A log of barking for one dog or one household, checked against your local rules, ready to print or download for a complaint.")}</p>
     </section>
     <section class="no-print">
       <details class="panel rulespanel" ${S.rulesOpen ? "open" : ""} id="rulesBox">
-        <summary><h2>Local rules</h2><span class="small muted">${placeholder ? "Placeholder wording: set these up for where you live." : esc(ord.ordinance.jurisdiction)} · quiet hours ${clock12(ord.ordinance.thresholds.quiet_start)} to ${clock12(ord.ordinance.thresholds.quiet_end)}${ord.ordinance.thresholds.weekend_quiet ? " (weekends differ)" : ""} · ${ord.ordinance.rules.filter((r) => r.enabled).length} rules</span></summary>
+        <summary><h2>${t("Local rules")}</h2><span class="small muted">${placeholder ? t("Placeholder wording: set these up for where you live.") : esc(ord.ordinance.jurisdiction)} · ${t("quiet hours {start} to {end}", { start: clock12(ord.ordinance.thresholds.quiet_start), end: clock12(ord.ordinance.thresholds.quiet_end) })}${ord.ordinance.thresholds.weekend_quiet ? " " + t("(weekends differ)") : ""} · ${t("{n} rules", { n: ord.ordinance.rules.filter((r) => r.enabled).length })}</span></summary>
         <div id="ordForm"></div>
       </details>
     </section>
     <section class="panel no-print reportctl">
-      <label>Report on<select id="rSubj">
-        ${opt("all", "All barking")}
-        ${subj.dogs.length ? `<optgroup label="Dog">${subj.dogs.map((d) => opt(`dog:${d.id}`, d.name + (d.address ? ` (${d.address})` : ""))).join("")}</optgroup>` : ""}
-        ${subj.neighbors.length ? `<optgroup label="Household (all dogs at an address)">${subj.neighbors.map((n) => opt(`addr:${n.address}`, n.address + (n.owner ? ` (${n.owner})` : ""))).join("")}</optgroup>` : ""}
+      <label>${t("Report on")}<select id="rSubj">
+        ${opt("all", t("All barking"))}
+        ${subj.dogs.length ? `<optgroup label="${esc(t("Dog"))}">${subj.dogs.map((d) => opt(`dog:${d.id}`, d.name + (d.address ? ` (${d.address})` : ""))).join("")}</optgroup>` : ""}
+        ${subj.neighbors.length ? `<optgroup label="${esc(t("Household (all dogs at an address)"))}">${subj.neighbors.map((n) => opt(`addr:${n.address}`, n.address + (n.owner ? ` (${n.owner})` : ""))).join("")}</optgroup>` : ""}
       </select></label>
-      <label>From<input type="date" id="rFrom" value="${R.from}" max="${today}"></label>
-      <label>To<input type="date" id="rTo" value="${R.to}" max="${today}"></label>
+      <label>${t("From")}<input type="date" id="rFrom" value="${R.from}" max="${today}"></label>
+      <label>${t("To")}<input type="date" id="rTo" value="${R.to}" max="${today}"></label>
       <div class="quick">
-        <button class="btn" data-range="7">Last 7 days</button><button class="btn" data-range="30">Last 30 days</button><button class="btn" data-range="90">Last 90 days</button>
+        <button class="btn" data-range="7">${t("Last 7 days")}</button><button class="btn" data-range="30">${t("Last 30 days")}</button><button class="btn" data-range="90">${t("Last 90 days")}</button>
       </div>
-      <label class="check"><input type="checkbox" id="rFlag" ${R.flagged ? "checked" : ""}> Only incidents that meet a rule</label>
-      <label class="check"><input type="checkbox" id="rConf" ${R.confirmed ? "checked" : ""} ${R.subject === "all" ? "disabled" : ""}> Only barks I've confirmed are this dog</label>
+      <label class="check"><input type="checkbox" id="rFlag" ${R.flagged ? "checked" : ""}> ${t("Only incidents that meet a rule")}</label>
+      <label class="check"><input type="checkbox" id="rConf" ${R.confirmed ? "checked" : ""} ${R.subject === "all" ? "disabled" : ""}> ${t("Only barks I've confirmed are this dog")}</label>
       <div class="actions">
-        <button class="btn primary" id="rPrint">Print or save as PDF</button>
-        <span class="dl-group" role="group" aria-label="Download">
-          <span class="small muted">Download</span>
-          <a class="btn" href="/api/report.csv?${q}" title="One row per incident">Incidents (.csv)</a>
-          <a class="btn" href="/api/report.csv?${q}&kind=daily" title="One row per day">Daily totals (.csv)</a>
-          <a class="btn" href="/api/report/barks.csv?${q}" title="One row per bark: time, dog, how it was identified, direction">Every bark (.csv)</a>
-          <a class="btn" href="/api/report/audio.zip?${q}" title="The recordings of every incident">Audio (.zip)</a>
-          <a class="btn" href="/api/report/everything.zip?${q}" title="Recordings, every table, the rule text and the report data">Everything (.zip)</a>
+        <button class="btn primary" id="rPrint">${t("Print or save as PDF")}</button>
+        <span class="dl-group" role="group" aria-label="${esc(t("Download"))}">
+          <span class="small muted">${t("Download")}</span>
+          <a class="btn" href="/api/report.csv?${q}" title="${esc(t("One row per incident"))}">${t("Incidents (.csv)")}</a>
+          <a class="btn" href="/api/report.csv?${q}&kind=daily" title="${esc(t("One row per day"))}">${t("Daily totals (.csv)")}</a>
+          <a class="btn" href="/api/report/barks.csv?${q}" title="${esc(t("One row per bark: time, dog, how it was identified, direction"))}">${t("Every bark (.csv)")}</a>
+          <a class="btn" href="/api/report/audio.zip?${q}" title="${esc(t("The recordings of every incident"))}">${t("Audio (.zip)")}</a>
+          <a class="btn" href="/api/report/everything.zip?${q}" title="${esc(t("Recordings, every table, the rule text and the report data"))}">${t("Everything (.zip)")}</a>
         </span>
       </div>
-      ${rep.reporter.name ? "" : `<p class="small muted" style="margin:0;grid-column:1/-1">Add your name and contact details under Local rules → Your details so they print on the report.</p>`}
-      ${R.subject !== "all" && rep.subject.kind === "dog" && !rep.subject.address ? `<p class="small muted" style="margin:0;grid-column:1/-1">Add this dog's household on the <a href="#/dogs">Dogs</a> page so the owner and address print on the report.</p>` : ""}
+      ${rep.reporter.name ? "" : `<p class="small muted" style="margin:0;grid-column:1/-1">${t("Add your name and contact details under Local rules → Your details so they print on the report.")}</p>`}
+      ${R.subject !== "all" && rep.subject.kind === "dog" && !rep.subject.address ? `<p class="small muted" style="margin:0;grid-column:1/-1">${t("Add this dog's household on the {link} page so the owner and address print on the report.", { link: `<a href="#/dogs">${esc(t("Dogs"))}</a>` })}</p>` : ""}
     </section>
     ${reportDoc(rep)}`;
   drawOrdinance(ord);
@@ -76,8 +76,22 @@ async function renderReport() {
 }
 
 // ---- local rules editor ------------------------------------------------------------------
+// English keys; shown through t()
 const PARAM_UNITS = { minutes: "min", window_hours: "hours", days: "days", window_days: "days" };
 const PARAM_NAMES = { minutes: "At least", window_hours: "within", days: "At least", window_days: "within" };
+
+// the help line of a rule row: what it flags, plus the quiet hours or the longest break where they matter
+function ruleHelp(rt, x, th) {
+  const help = t(rt.help);
+  if (x.type === "quiet_hours") {
+    const q = { start: clock12(th.quiet_start), end: clock12(th.quiet_end) };
+    return th.weekend_quiet
+      ? t("{help}, between {start} and {end} (weekends {wstart} to {wend}).", { help, ...q, wstart: clock12(th.quiet_start_weekend), wend: clock12(th.quiet_end_weekend) })
+      : t("{help}, between {start} and {end}.", { help, ...q });
+  }
+  if (x.type === "sustained") return t("{help}, no break over {s} s.", { help, s: th.max_pause_seconds });
+  return `${help}.`;
+}
 
 function drawOrdinance(r) {
   const o = r.ordinance, th = o.thresholds, types = r.rule_types;
@@ -85,58 +99,58 @@ function drawOrdinance(r) {
   const contacts = o.contacts.map((c) => ({ ...c }));
   const box = $("#ordForm");
   const ruleRow = (x, i) => {
-    const t = types[x.type];
+    const rt = types[x.type];
     return `<div class="rule ${x.enabled ? "" : "off"}" data-i="${i}">
-      <label class="check rule-on" title="Use this rule"><input type="checkbox" data-k="enabled" ${x.enabled ? "checked" : ""}><span class="sr-only">Use this rule</span></label>
-      <input type="text" class="rule-name" data-k="label" value="${esc(x.label)}" aria-label="Rule name" maxlength="60">
-      <span class="rule-params">${Object.keys(t.params).map((k) => `<label class="unit">${PARAM_NAMES[k]}<input type="number" min="0" step="1" data-p="${k}" value="${x.params[k]}">${PARAM_UNITS[k]}</label>`).join("")}</span>
-      <span class="rule-scope small muted">${t.scope === "day" ? "per day" : "per incident"}</span>
-      <button type="button" class="btn icon" data-del aria-label="Remove ${esc(x.label)}">×</button>
-      <span class="rule-help small muted">${esc(t.help)}${x.type === "quiet_hours" ? `, between ${clock12(th.quiet_start)} and ${clock12(th.quiet_end)}${th.weekend_quiet ? ` (weekends ${clock12(th.quiet_start_weekend)} to ${clock12(th.quiet_end_weekend)})` : ""}` : ""}${x.type === "sustained" ? `, no break over ${th.max_pause_seconds} s` : ""}.</span>
+      <label class="check rule-on" title="${esc(t("Use this rule"))}"><input type="checkbox" data-k="enabled" ${x.enabled ? "checked" : ""}><span class="sr-only">${t("Use this rule")}</span></label>
+      <input type="text" class="rule-name" data-k="label" value="${esc(x.label)}" aria-label="${esc(t("Rule name"))}" maxlength="60">
+      <span class="rule-params">${Object.keys(rt.params).map((k) => `<label class="unit">${t(PARAM_NAMES[k])}<input type="number" min="0" step="1" data-p="${k}" value="${x.params[k]}">${t(PARAM_UNITS[k])}</label>`).join("")}</span>
+      <span class="rule-scope small muted">${t(rt.scope === "day" ? "per day" : "per incident")}</span>
+      <button type="button" class="btn icon" data-del aria-label="${esc(t("Remove {name}", { name: x.label }))}">×</button>
+      <span class="rule-help small muted">${esc(ruleHelp(rt, x, th))}</span>
     </div>`;
   };
   const draw = () => {
     box.innerHTML = `
       <div class="ord-grid">
         <div class="form">
-          <label class="inline">Start from <select id="preset">${r.presets.map((p) => `<option value="${p.id}" ${p.id === o.preset ? "selected" : ""}>${esc(p.label)}</option>`).join("")}<option value="custom" ${r.presets.some((p) => p.id === o.preset) ? "" : "selected"}>My own (custom)</option></select></label>
-          <label>Jurisdiction<input type="text" name="jurisdiction" value="${esc(o.jurisdiction)}" placeholder="City of Anytown, USA"></label>
-          <label>Code section<input type="text" name="code_section" value="${esc(o.code_section)}" placeholder="Municipal Code § 0-0-0, Animal Noise"></label>
-          <label>What the rule says, in plain words<textarea name="rule_text" rows="3">${esc(o.rule_text)}</textarea></label>
-          <label>Notes<textarea name="rule_note" rows="2">${esc(o.rule_note)}</textarea></label>
-          <div class="two"><label>Link to the code<input type="url" name="source_url" value="${esc(o.source_url)}" placeholder="https://"></label><label>Penalty<input type="text" name="penalty" value="${esc(o.penalty)}"></label></div>
+          <label class="inline">${t("Start from")} <select id="preset">${r.presets.map((p) => `<option value="${p.id}" ${p.id === o.preset ? "selected" : ""}>${esc(t(p.label))}</option>`).join("")}<option value="custom" ${r.presets.some((p) => p.id === o.preset) ? "" : "selected"}>${t("My own (custom)")}</option></select></label>
+          <label>${t("Jurisdiction")}<input type="text" name="jurisdiction" value="${esc(o.jurisdiction)}" placeholder="City of Anytown, USA"></label>
+          <label>${t("Code section")}<input type="text" name="code_section" value="${esc(o.code_section)}" placeholder="Municipal Code § 0-0-0, Animal Noise"></label>
+          <label>${t("What the rule says, in plain words")}<textarea name="rule_text" rows="3">${esc(o.rule_text)}</textarea></label>
+          <label>${t("Notes")}<textarea name="rule_note" rows="2">${esc(o.rule_note)}</textarea></label>
+          <div class="two"><label>${t("Link to the code")}<input type="url" name="source_url" value="${esc(o.source_url)}" placeholder="https://"></label><label>${t("Penalty")}<input type="text" name="penalty" value="${esc(o.penalty)}"></label></div>
         </div>
         <div class="form">
-          <h3>Quiet hours</h3>
-          <div class="grid3"><label>Start<input type="time" name="quiet_start" value="${th.quiet_start}" required></label>
-            <label>End<input type="time" name="quiet_end" value="${th.quiet_end}" required></label>
-            <label>Breaks that end an incident<span class="unit"><input type="number" name="max_pause_seconds" value="${th.max_pause_seconds}" min="0" step="5">s</span></label></div>
-          <label class="check"><input type="checkbox" name="weekend_quiet" ${th.weekend_quiet ? "checked" : ""}> Different quiet hours at weekends</label>
-          <div class="grid3 wkq" ${th.weekend_quiet ? "" : "hidden"}><label>Weekend start<input type="time" name="quiet_start_weekend" value="${th.quiet_start_weekend}"></label>
-            <label>Weekend end<input type="time" name="quiet_end_weekend" value="${th.quiet_end_weekend}"></label>
-            <span class="help">Overnight hours count as weekend on Friday and Saturday nights (named by the evening they start); daytime hours on Saturdays and Sundays.</span></div>
-          <p class="help" style="margin:-4px 0 0">Shown striped on the dashboard. An incident is barking with no break longer than the time on the right.</p>
-          <h3>Where to report</h3>
-          <div class="contacts-ed">${contacts.map((c, i) => `<div class="contact" data-c="${i}"><input type="text" data-ck="name" value="${esc(c.name)}" placeholder="Anytown Animal Control" aria-label="Name"><input type="text" data-ck="phone" value="${esc(c.phone)}" placeholder="555-555-0101 or a web address" aria-label="Phone or web address"><button type="button" class="btn icon" data-cdel aria-label="Remove">×</button></div>`).join("")}</div>
-          <button type="button" class="btn" id="addContact">+ Add a contact</button>
+          <h3>${t("Quiet hours")}</h3>
+          <div class="grid3"><label>${t("Start")}<input type="time" name="quiet_start" value="${th.quiet_start}" required></label>
+            <label>${t("End")}<input type="time" name="quiet_end" value="${th.quiet_end}" required></label>
+            <label>${t("Breaks that end an incident")}<span class="unit"><input type="number" name="max_pause_seconds" value="${th.max_pause_seconds}" min="0" step="5">s</span></label></div>
+          <label class="check"><input type="checkbox" name="weekend_quiet" ${th.weekend_quiet ? "checked" : ""}> ${t("Different quiet hours at weekends")}</label>
+          <div class="grid3 wkq" ${th.weekend_quiet ? "" : "hidden"}><label>${t("Weekend start")}<input type="time" name="quiet_start_weekend" value="${th.quiet_start_weekend}"></label>
+            <label>${t("Weekend end")}<input type="time" name="quiet_end_weekend" value="${th.quiet_end_weekend}"></label>
+            <span class="help">${t("Overnight hours count as weekend on Friday and Saturday nights (named by the evening they start); daytime hours on Saturdays and Sundays.")}</span></div>
+          <p class="help" style="margin:-4px 0 0">${t("Shown striped on the dashboard. An incident is barking with no break longer than the time on the right.")}</p>
+          <h3>${t("Where to report")}</h3>
+          <div class="contacts-ed">${contacts.map((c, i) => `<div class="contact" data-c="${i}"><input type="text" data-ck="name" value="${esc(c.name)}" placeholder="Anytown Animal Control" aria-label="${esc(t("Name"))}"><input type="text" data-ck="phone" value="${esc(c.phone)}" placeholder="555-555-0101 or a web address" aria-label="${esc(t("Phone or web address"))}"><button type="button" class="btn icon" data-cdel aria-label="${esc(t("Remove"))}">×</button></div>`).join("")}</div>
+          <button type="button" class="btn" id="addContact">${t("+ Add a contact")}</button>
         </div>
       </div>
-      <h3 class="rules-h">Rules <span class="small muted">Incidents and days that meet one are flagged on the dashboard and in reports. Most codes say “habitually or frequently” without numbers, so these are your documentation criteria, not legal limits.</span></h3>
-      <div class="rules">${rules.map(ruleRow).join("") || `<p class="small muted">No rules: reports will list barking without flagging anything.</p>`}</div>
+      <h3 class="rules-h">${t("Rules")} <span class="small muted">${t("Incidents and days that meet one are flagged on the dashboard and in reports. Most codes say “habitually or frequently” without numbers, so these are your documentation criteria, not legal limits.")}</span></h3>
+      <div class="rules">${rules.map(ruleRow).join("") || `<p class="small muted">${t("No rules: reports will list barking without flagging anything.")}</p>`}</div>
       <div class="addrule">
-        <button type="button" class="btn" id="addRule" aria-haspopup="true" aria-expanded="false">+ Add rule</button>
-        <div class="menu" id="ruleMenu" hidden role="menu">${Object.entries(types).map(([k, t]) => `<button type="button" role="menuitem" data-type="${k}"><strong>${esc(t.label)}</strong><span class="small muted">${esc(t.help)} (${t.scope === "day" ? "per day" : "per incident"})</span></button>`).join("")}</div>
+        <button type="button" class="btn" id="addRule" aria-haspopup="true" aria-expanded="false">${t("+ Add rule")}</button>
+        <div class="menu" id="ruleMenu" hidden role="menu">${Object.entries(types).map(([k, rt]) => `<button type="button" role="menuitem" data-type="${k}"><strong>${esc(t(rt.label))}</strong><span class="small muted">${esc(t(rt.help))} (${t(rt.scope === "day" ? "per day" : "per incident")})</span></button>`).join("")}</div>
       </div>
-      <details class="reporter"><summary><h3>Your details</h3> <span class="small muted">printed on reports as the person submitting the log; stored only on this Pi</span></summary>
-        <div class="two">${["name", "address", "phone", "email"].map((k) => `<label>${k[0].toUpperCase() + k.slice(1)}<input type="${k === "email" ? "email" : "text"}" name="reporter.${k}" value="${esc(r.reporter[k])}"></label>`).join("")}</div>
+      <details class="reporter"><summary><h3>${t("Your details")}</h3> <span class="small muted">${t("printed on reports as the person submitting the log; stored only on this Pi")}</span></summary>
+        <div class="two">${["name", "address", "phone", "email"].map((k) => `<label>${t({ name: "Name", address: "Address", phone: "Phone", email: "Email" }[k])}<input type="${k === "email" ? "email" : "text"}" name="reporter.${k}" value="${esc(r.reporter[k])}"></label>`).join("")}</div>
       </details>
       <div class="row spread savebar">
-        <span class="row"><button type="button" class="btn primary" id="saveOrd">Save rules</button><span class="small muted" id="ordDirty"></span></span>
-        <button type="button" class="btn" id="resetOrd">Reset to the preset</button>
+        <span class="row"><button type="button" class="btn primary" id="saveOrd">${t("Save rules")}</button><span class="small muted" id="ordDirty"></span></span>
+        <button type="button" class="btn" id="resetOrd">${t("Reset to the preset")}</button>
       </div>`;
     wire();
   };
-  const dirty = () => { const d = $("#ordDirty"); if (d) d.textContent = "Unsaved changes"; };
+  const dirty = () => { const d = $("#ordDirty"); if (d) d.textContent = t("Unsaved changes"); };
   const wire = () => {
     box.querySelectorAll(".rule").forEach((el) => {
       const x = rules[Number(el.dataset.i)];
@@ -157,22 +171,22 @@ function drawOrdinance(r) {
     const menu = $("#ruleMenu"), add = $("#addRule");
     add.onclick = () => { menu.hidden = !menu.hidden; add.setAttribute("aria-expanded", String(!menu.hidden)); };
     menu.querySelectorAll("[data-type]").forEach((b) => b.onclick = () => {
-      const t = types[b.dataset.type];
-      keep(); rules.push({ type: b.dataset.type, label: t.label, enabled: true, params: { ...t.params } });
+      const rt = types[b.dataset.type];
+      keep(); rules.push({ type: b.dataset.type, label: t(rt.label), enabled: true, params: { ...rt.params } });
       draw(); dirty();
       box.querySelector(".rule:last-child .rule-name")?.focus();
     });
     $("#preset").onchange = async (e) => {
       const p = e.target.value; if (p === "custom") return;
-      const label = r.presets.find((x) => x.id === p)?.label || p;
-      if (!confirm(`Load the ${label} wording, rules and contacts? Your details are kept.`)) { e.target.value = o.preset; return; }
+      const label = t(r.presets.find((x) => x.id === p)?.label || p);
+      if (!confirm(t("Load the {label} wording, rules and contacts? Your details are kept.", { label }))) { e.target.value = o.preset; return; }
       await api("/api/ordinance", { method: "PUT", body: { reset: true, preset: p } });
-      toast(`Loaded ${label}`); renderReport();
+      toast(t("Loaded {label}", { label })); renderReport();
     };
     $("#resetOrd").onclick = async () => {
       const p = $("#preset").value === "custom" ? "example" : $("#preset").value;
-      if (!confirm("Replace the wording, quiet hours, rules and contacts with the preset? Your details are kept.")) return;
-      await api("/api/ordinance", { method: "PUT", body: { reset: true, preset: p } }); toast("Reset to the preset"); renderReport();
+      if (!confirm(t("Replace the wording, quiet hours, rules and contacts with the preset? Your details are kept."))) return;
+      await api("/api/ordinance", { method: "PUT", body: { reset: true, preset: p } }); toast(t("Reset to the preset")); renderReport();
     };
     $("#saveOrd").onclick = save;
   };
@@ -196,7 +210,7 @@ function drawOrdinance(r) {
     if (!base && pv !== "custom") body.preset = "custom";
     try {
       await Promise.all([api("/api/ordinance", { method: "PUT", body }), api("/api/reporter", { method: "PUT", body: r.reporter })]);
-      toast("Rules saved"); S.rulesOpen = true; renderReport();
+      toast(t("Rules saved")); S.rulesOpen = true; renderReport();
     } catch (e) { toast(e.message); }
   }
   draw();
@@ -204,73 +218,90 @@ function drawOrdinance(r) {
 
 function ruleSentence(rep) {
   const sm = rep.summary, parts = [];
-  for (const [k, n] of Object.entries(sm.flag_counts)) parts.push(`${n} incident${n === 1 ? "" : "s"} met “${rep.flag_labels[k] || k}”`);
-  for (const [k, n] of Object.entries(sm.days_flagged)) if (n) parts.push(`${n} day${n === 1 ? "" : "s"} met “${rep.flag_labels[k] || k}”`);
-  return parts.length ? parts.join(", ").replace(/, ([^,]*)$/, " and $1") + "." : "";
+  for (const [k, n] of Object.entries(sm.flag_counts)) {
+    const rule = rep.flag_labels[k] || k;
+    parts.push(n === 1 ? t("{n} incident met “{rule}”", { n, rule }) : t("{n} incidents met “{rule}”", { n, rule }));
+  }
+  for (const [k, n] of Object.entries(sm.days_flagged)) if (n) {
+    const rule = rep.flag_labels[k] || k;
+    parts.push(n === 1 ? t("{n} day met “{rule}”", { n, rule }) : t("{n} days met “{rule}”", { n, rule }));
+  }
+  if (!parts.length) return "";
+  if (parts.length === 1) return parts[0] + ".";
+  return t("{list} and {last}.", { list: parts.slice(0, -1).join(", "), last: parts[parts.length - 1] });
+}
+function summaryLead(rep, sub, sm) {
+  const p = { days: sm.days_with_barking, total: sm.days_in_period, n: sm.incidents, time: fmtDur(sm.total_seconds), barks: sm.barks };
+  const one = sm.incidents === 1;
+  return sub.kind !== "all"
+    ? (one ? t("Barking was recorded on <strong>{days} of {total} days</strong>: {n} incident totalling <strong>{time}</strong> and {barks} barks.", p)
+           : t("Barking was recorded on <strong>{days} of {total} days</strong>: {n} incidents totalling <strong>{time}</strong> and {barks} barks.", p))
+    : (one ? t("Barking was recorded on <strong>{days} of {total} days</strong>: {n} incident totalling <strong>{time}</strong>.", p)
+           : t("Barking was recorded on <strong>{days} of {total} days</strong>: {n} incidents totalling <strong>{time}</strong>.", p));
 }
 function reportDoc(rep) {
   const o = rep.ordinance, sm = rep.summary, sub = rep.subject, rp = rep.reporter;
-  const subjectLine = sub.kind === "all" ? "All dogs heard at the recording location"
-    : sub.kind === "dog" ? [sub.title, sub.owner && `owned by ${sub.owner}`, sub.address].filter(Boolean).join(", ")
-    : `Dogs kept at ${sub.title}${sub.owner ? ` (${sub.owner})` : ""}`;
+  const subjectLine = sub.kind === "all" ? t("All dogs heard at the recording location")
+    : sub.kind === "dog" ? [sub.title, sub.owner && t("owned by {owner}", { owner: sub.owner }), sub.address].filter(Boolean).join(", ")
+    : t("Dogs kept at {address}", { address: sub.title }) + (sub.owner ? ` (${sub.owner})` : "");
   const dogsLine = sub.dogs?.length ? sub.dogs.map((d) => d.name + (d.description ? ` (${d.description})` : "")).join("; ") : "";
   const flagTxt = (fl) => fl.map((f) => rep.flag_labels[f] || f).join(", ");
   const activeDays = rep.days.filter((d) => d.incidents);
-  const generated = new Date(rep.generated_ts * 1000).toLocaleString([], { dateStyle: "long", timeStyle: "short", ...timeOpts() });
+  const generated = new Date(rep.generated_ts * 1000).toLocaleString(LOCALE, { dateStyle: "long", timeStyle: "short", ...timeOpts() });
   const clockOk = S.status?.clock?.ntp_synced;
   return `
   <article class="doc">
     <header class="doc-head">
-      <h1>Barking complaint log</h1>
+      <h1>${t("Barking complaint log")}</h1>
       <dl class="doc-meta">
-        <div><dt>Subject</dt><dd>${esc(subjectLine)}${dogsLine && sub.kind !== "dog" ? `<br><span class="muted">${esc(dogsLine)}</span>` : sub.dogs?.[0]?.description ? `<br><span class="muted">${esc(sub.dogs[0].description)}</span>` : ""}</dd></div>
-        <div><dt>Period</dt><dd>${longDate(rep.period.from)} to ${longDate(rep.period.to)}</dd></div>
-        <div><dt>Prepared by</dt><dd>${rp.name ? esc([rp.name, rp.address].filter(Boolean).join(", ")) + (rp.phone || rp.email ? `<br>${esc([rp.phone, rp.email].filter(Boolean).join(", "))}` : "") : `<span class="blank">Name and address</span>`}</dd></div>
-        <div><dt>Generated</dt><dd>${esc(generated)} (times in ${esc(rep.timezone)})</dd></div>
+        <div><dt>${t("Subject")}</dt><dd>${esc(subjectLine)}${dogsLine && sub.kind !== "dog" ? `<br><span class="muted">${esc(dogsLine)}</span>` : sub.dogs?.[0]?.description ? `<br><span class="muted">${esc(sub.dogs[0].description)}</span>` : ""}</dd></div>
+        <div><dt>${t("Period")}</dt><dd>${t("{from} to {to}", { from: longDate(rep.period.from), to: longDate(rep.period.to) })}</dd></div>
+        <div><dt>${t("Prepared by")}</dt><dd>${rp.name ? esc([rp.name, rp.address].filter(Boolean).join(", ")) + (rp.phone || rp.email ? `<br>${esc([rp.phone, rp.email].filter(Boolean).join(", "))}` : "") : `<span class="blank">${t("Name and address")}</span>`}</dd></div>
+        <div><dt>${t("Generated")}</dt><dd>${esc(generated)} (${esc(t("times in {tz}", { tz: rep.timezone }))})</dd></div>
       </dl>
     </header>
 
     <section class="doc-sec">
-      <h2>Ordinance</h2>
+      <h2>${t("Ordinance")}</h2>
       <p><strong>${esc(o.code_section)}</strong>, ${esc(o.jurisdiction)}</p>
       <p>${esc(o.rule_text)}</p>
       ${o.rule_note ? `<p class="muted">${esc(o.rule_note)}</p>` : ""}
-      ${o.source_url ? `<p class="small muted">Source: ${esc(o.source_url)}</p>` : ""}
+      ${o.source_url ? `<p class="small muted">${esc(t("Source: {url}", { url: o.source_url }))}</p>` : ""}
     </section>
 
     <section class="doc-sec">
-      <h2>Summary</h2>
-      ${sm.incidents ? `<p class="lead">Barking was recorded on <strong>${sm.days_with_barking} of ${sm.days_in_period} days</strong>: ${sm.incidents} incident${sm.incidents === 1 ? "" : "s"} totalling <strong>${fmtDur(sm.total_seconds)}</strong>${sub.kind !== "all" ? ` and ${sm.barks} barks` : ""}. ${ruleSentence(rep)} The longest lasted ${fmtDur(sm.longest.duration)}, on ${fmtDay(sm.longest.start_ts)} at ${fmtTime(sm.longest.start_ts)}.</p>`
-        : `<p class="lead">No barking${rep.flagged_only ? " meeting the criteria" : ""} was recorded for this subject in the period.</p>`}
+      <h2>${t("Summary")}</h2>
+      ${sm.incidents ? `<p class="lead">${summaryLead(rep, sub, sm)} ${ruleSentence(rep)} ${t("The longest lasted {duration}, on {day} at {time}.", { duration: fmtDur(sm.longest.duration), day: fmtDay(sm.longest.start_ts), time: fmtTime(sm.longest.start_ts) })}</p>`
+        : `<p class="lead">${rep.flagged_only ? t("No barking meeting the criteria was recorded for this subject in the period.") : t("No barking was recorded for this subject in the period.")}</p>`}
       <table class="crit">
-        <thead><tr><th>Rule</th><th>Definition used</th><th class="num">Incidents</th><th class="num">Days</th></tr></thead>
+        <thead><tr><th>${t("Rule")}</th><th>${t("Definition used")}</th><th class="num">${t("Incidents")}</th><th class="num">${t("Days")}</th></tr></thead>
         <tbody>${Object.entries(rep.criteria).map(([k, v]) => `<tr><td>${esc(rep.flag_labels[k])}</td><td>${esc(v)}</td><td class="num">${k in sm.flag_counts ? sm.flag_counts[k] : "–"}</td><td class="num">${k in sm.flag_counts ? new Set(rep.incidents.filter((i) => i.flags.includes(k)).map((i) => i.date)).size : sm.days_flagged[k]}</td></tr>`).join("")}</tbody>
       </table>
     </section>
 
     ${activeDays.length ? `<section class="doc-sec">
-      <h2>Daily totals</h2>
-      <table><thead><tr><th>Date</th><th class="num">Incidents</th><th class="num">Total time</th>${sub.kind !== "all" ? `<th class="num">Barks</th>` : ""}<th class="num">Quiet hours</th><th>Criteria met</th></tr></thead>
+      <h2>${t("Daily totals")}</h2>
+      <table><thead><tr><th>${t("Date")}</th><th class="num">${t("Incidents")}</th><th class="num">${t("Total time")}</th>${sub.kind !== "all" ? `<th class="num">${t("Barks")}</th>` : ""}<th class="num">${t("Quiet hours")}</th><th>${t("Criteria met")}</th></tr></thead>
       <tbody>${activeDays.map((d) => `<tr><td class="nw">${longDate(d.date)}</td><td class="num">${d.incidents}</td><td class="num">${fmtClock(d.seconds)}</td>${sub.kind !== "all" ? `<td class="num">${d.barks}</td>` : ""}<td class="num">${d.quiet_seconds ? fmtClock(d.quiet_seconds) : "–"}</td><td>${esc(flagTxt([...new Set([...d.flags, ...rep.incidents.filter((i) => i.date === d.date).flatMap((i) => i.flags)])]))}</td></tr>`).join("")}</tbody></table>
     </section>` : ""}
 
     ${rep.incidents.length ? `<section class="doc-sec">
-      <h2>Incident log</h2>
-      <table class="log"><thead><tr><th class="num">#</th><th>Date</th><th>Start</th><th>End</th><th class="num">Length</th><th class="num">Barks</th>${sub.kind === "all" ? `<th>Dogs heard</th>` : `<th>Identified</th>`}<th>Criteria met</th><th>Notes</th></tr></thead>
-      <tbody>${rep.incidents.map((i) => `<tr class="${i.flags.length ? "hit" : ""}"><td class="num">${i.number}</td><td class="nw">${shortDate(i.date)}</td><td class="nw">${esc(i.start)}</td><td class="nw">${esc(i.end)}</td><td class="num">${fmtClock(i.duration)}</td><td class="num">${sub.kind === "all" ? i.barks : i.subject_barks}</td><td>${sub.kind === "all" ? esc(Object.entries(i.dogs).map(([k, v]) => `${k} ×${v}`).join(", ")) : ({ confirmed: "Confirmed", automatic: "Automatic", mixed: "Partly confirmed" }[i.identified] || "")}</td><td>${esc(flagTxt(i.flags))}</td><td>${esc(i.notes)}</td></tr>`).join("")}</tbody></table>
-      <p class="small muted">An incident is continuous barking with no break longer than ${o.thresholds.max_pause_seconds} seconds. ${sub.kind !== "all" ? "“Confirmed” means a person listened to the recording and identified the dog; “Automatic” means it was matched by voice to barks that were confirmed earlier." : ""}</p>
+      <h2>${t("Incident log")}</h2>
+      <table class="log"><thead><tr><th class="num">#</th><th>${t("Date")}</th><th>${t("Start")}</th><th>${t("End")}</th><th class="num">${t("Length")}</th><th class="num">${t("Barks")}</th>${sub.kind === "all" ? `<th>${t("Dogs heard")}</th>` : `<th>${t("Identified")}</th>`}<th>${t("Criteria met")}</th><th>${t("Notes")}</th></tr></thead>
+      <tbody>${rep.incidents.map((i) => `<tr class="${i.flags.length ? "hit" : ""}"><td class="num">${i.number}</td><td class="nw">${shortDate(i.date)}</td><td class="nw">${esc(i.start)}</td><td class="nw">${esc(i.end)}</td><td class="num">${fmtClock(i.duration)}</td><td class="num">${sub.kind === "all" ? i.barks : i.subject_barks}</td><td>${sub.kind === "all" ? esc(Object.entries(i.dogs).map(([k, v]) => `${k} ×${v}`).join(", ")) : ({ confirmed: t("Confirmed"), automatic: t("Automatic"), mixed: t("Partly confirmed") }[i.identified] || "")}</td><td>${esc(flagTxt(i.flags))}</td><td>${esc(i.notes)}</td></tr>`).join("")}</tbody></table>
+      <p class="small muted">${t("An incident is continuous barking with no break longer than {s} seconds.", { s: o.thresholds.max_pause_seconds })} ${sub.kind !== "all" ? t("“Confirmed” means a person listened to the recording and identified the dog; “Automatic” means it was matched by voice to barks that were confirmed earlier.") : ""}</p>
     </section>` : ""}
 
     <section class="doc-sec">
-      <h2>How this was recorded</h2>
-      <p>Sound was recorded continuously by a Raspberry Pi 4 with a USB microphone${S.status?.audio_device ? ` (${esc(S.status.audio_device.split(":")[0])})` : ""} at the preparer's home. Each loud sound was checked by an audio classification model trained to recognize dog barking, and barks less than ${S.status?.settings?.episode_gap ?? 8} seconds apart were grouped. Times come from the device clock${clockOk === true ? ", which is synchronized to internet time" : clockOk === false ? " (not confirmed synchronized at the time of this report)" : ""}. An audio clip was saved for each recorded episode and can be provided on request.</p>
+      <h2>${t("How this was recorded")}</h2>
+      <p>${esc(t("Sound was recorded continuously by a Raspberry Pi 4 with a USB microphone{device} at the preparer's home. Each loud sound was checked by an audio classification model trained to recognize dog barking, and barks less than {gap} seconds apart were grouped. Times come from the device clock{sync}. An audio clip was saved for each recorded episode and can be provided on request.", { device: S.status?.audio_device ? ` (${S.status.audio_device.split(":")[0]})` : "", gap: S.status?.settings?.episode_gap ?? 8, sync: clockOk === true ? t(", which is synchronized to internet time") : clockOk === false ? " " + t("(not confirmed synchronized at the time of this report)") : "" }))}</p>
     </section>
 
-    ${o.contacts?.length ? `<section class="doc-sec"><h2>Where to report</h2><ul class="contacts">${o.contacts.map((c) => `<li>${esc(c.name)}${c.phone ? `: ${esc(c.phone)}` : ""}</li>`).join("")}</ul></section>` : ""}
+    ${o.contacts?.length ? `<section class="doc-sec"><h2>${t("Where to report")}</h2><ul class="contacts">${o.contacts.map((c) => `<li>${esc(c.name)}${c.phone ? `: ${esc(c.phone)}` : ""}</li>`).join("")}</ul></section>` : ""}
 
     <section class="doc-sec sign">
-      <p>I declare that this log was produced from recordings made at my residence and is accurate to the best of my knowledge.</p>
-      <div class="sigline"><span>Signature</span><span>Date</span></div>
+      <p>${t("I declare that this log was produced from recordings made at my residence and is accurate to the best of my knowledge.")}</p>
+      <div class="sigline"><span>${t("Signature")}</span><span>${t("Date")}</span></div>
     </section>
   </article>`;
 }
